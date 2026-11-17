@@ -70,7 +70,7 @@
       const res = NS.compute(text);
       lastRes = res;
       UIN.render(resultEl, res);
-      if (res.ok) pushHistory(text.trim().replace(/\s+/g, ' '));
+      if (res.ok) pushHistory(text.trim().replace(/[\r\n]+/g, '; ').replace(/\s+/g, ' '));
       if (window.innerWidth < 760) {
         resultEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
       }
@@ -78,7 +78,7 @@
 
     solveBtn.addEventListener('click', doSolve);
     input.addEventListener('keydown', e => {
-      if (e.key === 'Enter') { e.preventDefault(); doSolve(); }
+      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); doSolve(); }
     });
 
     if (angleBtn) {

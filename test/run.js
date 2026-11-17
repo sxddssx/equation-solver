@@ -8,7 +8,8 @@ const harness = require('./harness.js');
 const suites = [
   { name: '方程', cases: require('./cases.js'), run: harness.runCases },
   { name: '算式', cases: require('./expr-cases.js'), run: harness.runExprCases },
-  { name: '绘图', cases: require('./plot-cases.js'), run: harness.runPlotCases }
+  { name: '绘图', cases: require('./plot-cases.js'), run: harness.runPlotCases },
+  { name: '符号代数', cases: require('./algebra-cases.js'), run: harness.runAlgebraCases }
 ];
 
 console.log('求解器版本：' + S.version);

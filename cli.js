@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT
-/* 命令行版：方程 / 算式 / 绘图三合一
+/* 命令行版：方程 / 方程组 / 符号化简 / 算式 / 绘图
  * 用法：
  *   node cli.js "2x + 3 = 5x - 9"        → 打印分步解答
+ *   node cli.js "(x+y)^2"               → 化简含未知数的表达式
+ *   node cli.js "x+y=3; x-y=1"          → 求解二元一次方程组
  *   node cli.js "sin(30)+1/2"            → 直接算出一个数（自动识别）
  *   node cli.js -s "x^2 - 5x + 6 = 0"    → 只打印解集
  *   node cli.js plot "sin(x)" -360 360   → 在终端里画函数图像
@@ -12,12 +14,15 @@
 const S = require('./src/index.js');
 
 const HELP = [
-  '用法：node cli.js [选项] "<方程 / 算式>"',
+  '用法：node cli.js [选项] "<方程 / 方程组 / 表达式 / 算式>"',
   '      node cli.js [选项] plot "<函数>" [xmin xmax]',
   '',
   '自动识别输入：',
   '  含 =            → 解方程（一元一次 / 二次 / 高次；等号两边都可以有未知数）',
-  '  含 x 但没有 =    → 当成 "… = 0" 解方程，例如 x^2-5x+6',
+  '  两条方程       → 用分号、逗号或换行分隔，求解二元一次方程组',
+  '  含未知数且不含等号 → 展开并合并同类项；也可写 simplify 表达式',
+  '  二元一次方程   → 自动整理为 ax + by = c',
+  '  单变量方程求根请带等号，例如 x^2-5x+6=0',
   '  纯数值算式       → 直接算出结果，例如 2^10、sin(30)、nCr(5,2)',
   '  以 plot 开头     → 画函数图像，例如 plot x^2-4',
   '',
@@ -29,6 +34,8 @@ const HELP = [
   '  -h, --help      显示这段帮助',
   '',
   '例：node cli.js "x^3-8=0"',
+  '    node cli.js "x+y=3; x-y=1"',
+  '    node cli.js "(x+y)^2"',
   '    node cli.js -s "(3+4i)/(1-2i)"',
   '    node cli.js plot "1/x" -8 8'
 ].join('\n');
@@ -86,7 +93,9 @@ function main() {
   } else {
     let raw = '';
     try { raw = require('fs').readFileSync(0, 'utf8'); } catch (e) { raw = ''; }
-    list = raw.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+    const lines = raw.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+    list = lines.length === 2 && lines.every(s => s.indexOf('=') >= 0 && !/[;；]/.test(s))
+      ? [lines.join('; ')] : lines;
   }
 
   if (!list.length) {

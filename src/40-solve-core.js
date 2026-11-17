@@ -72,7 +72,154 @@
     if (ok && lines.length > 1) stepper.push('代入验算', lines);
   }
 
+  function evalPolyNumeric(poly, re, im) {
+    let zr = 0, zi = 0;
+    for (let k = poly.length - 1; k >= 0; k--) {
+      const c = poly[k].toNumber();
+      const nr = zr * re - zi * im + c;
+      const ni = zr * im + zi * re;
+      zr = nr; zi = ni;
+      if (!isFinite(zr) || !isFinite(zi)) return Infinity;
+    }
+    return Math.hypot(zr, zi);
+  }
+
+  function restrictionText(restrictions, v) {
+    return restrictions.map(function (p) { return F.polyToText(p, v) + ' ≠ 0'; }).join('，');
+  }
+
+  function rootHitsRestriction(root, restrictions) {
+    return restrictions.some(function (p) {
+      /* 有理根用精确分数代入，避免把靠近极点但合法的根当成增根。 */
+      if (!root.numeric && /^[-+]?\d+(?:\/\d+)?$/.test(String(root.exact))) {
+        let x;
+        try { x = Frac.parse(root.exact); } catch (e) { x = null; }
+        if (x) {
+          let exact = new Frac(0n);
+          for (let i = p.length - 1; i >= 0; i--) exact = exact.mul(x).add(p[i]);
+          return exact.isZero();
+        }
+      }
+      const value = evalPolyNumeric(p, root.re, root.im);
+      const magnitude = Math.max(1, Math.hypot(root.re, root.im));
+      let scale = 0;
+      p.forEach(function (c, i) { scale += Math.abs(c.toNumber()) * Math.pow(magnitude, i); });
+      return isFinite(value) && value <= 1e-8 * Math.max(1, scale);
+    });
+  }
+
+  function solutionTypeForRoots(res) {
+    if (!res.roots.length) return 'none';
+    if (res.solutionType === 'high-degree') return 'high-degree';
+    if (res.roots.some(function (r) { return r.complex; })) return 'complex';
+    if (res.roots.length > 1) return 'two-roots';
+    return (res.roots[0].mult || 1) > 1 ? 'double' : 'linear';
+  }
+
+  function relabelRoots(res, v) {
+    const lines = [];
+    res.roots.forEach(function (r, i) {
+      const mult = r.mult > 1 ? '（' + (r.mult === 2 ? '二重根' : r.mult + ' 重根') + '）' : '';
+      const label = res.roots.length > 1
+        ? v + NS.polyroots.subscript(i + 1) + (r.numeric ? ' ≈ ' : ' = ') + r.exact + mult
+        : v + (r.numeric ? ' ≈ ' : ' = ') + r.exact + mult;
+      r.expr = label;
+      lines.push(label);
+    });
+    res.solutionLines = lines;
+    res.solutionText = lines.join('，');
+  }
+
+  function renumberSteps(steps) {
+    steps.forEach(function (step, i) {
+      const title = String(step.title).replace(/^[^\s]+\s+/, '');
+      step.title = NS.CIRCLED[i] + ' ' + title;
+    });
+  }
+
+  /**
+   * 交叉相乘后的多项式根还需要经过原分母检查，否则会把增根当成答案。
+   * 这里在统一整式求解完成后做定义域过滤，避免复制一套一次/二次/高次求根逻辑。
+   */
+  function buildRationalSolution(parsed, originalText) {
+    const work = {
+      left: parsed.crossLeft,
+      right: parsed.crossRight,
+      variable: parsed.variable,
+      normalized: parsed.normalized,
+      rational: false
+    };
+    const res = buildSolution(work, originalText);
+    const restrictions = parsed.restrictions || [];
+    const v = parsed.variable;
+    const domain = restrictionText(restrictions, v);
+    res.rational = true;
+    res.left = parsed.leftText;
+    res.right = parsed.rightText;
+    res.domainRestrictions = domain;
+    res.denominator = parsed.denominatorText;
+
+    if (res.steps.length) res.steps[0].lines = [String(originalText).trim()];
+    res.steps.splice(1, 0, {
+      title: NS.CIRCLED[1] + ' 交叉相乘',
+      lines: [
+        '定义域限制：' + (domain || '分母恒不为 0') + '。',
+        '在上述限制下交叉相乘，得到：' + F.polyToText(parsed.crossLeft, v) + ' = ' + F.polyToText(parsed.crossRight, v)
+      ]
+    });
+
+    /* 先移除整式阶段已经做过的验算，过滤后再对合法根验算。 */
+    res.steps = res.steps.filter(function (s) { return s.title.indexOf('代入验算') < 0; });
+    const conclusion = res.steps.length ? res.steps.pop() : null;
+    const invalid = res.roots.filter(function (r) { return rootHitsRestriction(r, restrictions); });
+    res.roots = res.roots.filter(function (r) { return !rootHitsRestriction(r, restrictions); });
+
+    if (res.solutionType === 'identity') {
+      res.solutionLines = [domain ? '满足 ' + domain + ' 的所有实数' : '任意实数'];
+      res.solutionText = res.solutionLines[0];
+      res.steps.push({ title: NS.CIRCLED[res.steps.length] + ' 定义域', lines: [
+        domain ? '交叉相乘后得到恒等式，但原方程的分母不能为 0。' + domain + '。' : '原方程的分母恒不为 0。',
+        '所以解集是：' + res.solutionText
+      ] });
+    } else if (invalid.length) {
+      res.steps.push({ title: NS.CIRCLED[res.steps.length] + ' 检查定义域', lines: [
+        '交叉相乘得到的候选根中，' + invalid.map(function (r) { return r.exact; }).join('、') +
+        ' 使原分母为 0，属于增根，必须舍去。',
+        '保留满足定义域限制的根。'
+      ] });
+      if (!res.roots.length) {
+        res.solutionType = 'none';
+        res.solutionLines = ['无解', '（所有候选根都是分母为 0 的增根）'];
+        res.solutionText = '无解';
+      } else {
+        res.solutionType = solutionTypeForRoots(res);
+        relabelRoots(res, v);
+      }
+    } else {
+      res.steps.push({ title: NS.CIRCLED[res.steps.length] + ' 检查定义域', lines: [
+        domain ? '求得的根都满足定义域限制：' + domain + '。' : '求得的根都满足定义域限制。'
+      ] });
+      if (res.roots.length) relabelRoots(res, v);
+    }
+
+    if (res.roots.length) verifyStep(res, NS.poly.pSub(parsed.crossLeft, parsed.crossRight), v, { push: function (title, lines) {
+      res.steps.push({ title: NS.CIRCLED[res.steps.length] + ' ' + title, lines: lines });
+    } });
+    if (conclusion) {
+      if (res.solutionType === 'none' && invalid.length) conclusion.lines = ['解集：无解（候选根均不在定义域内）'];
+      else if (res.solutionType === 'identity') conclusion.lines = ['解集：' + res.solutionText];
+      else conclusion.lines = ['解集：' + res.solutionText];
+      conclusion.title = NS.CIRCLED[res.steps.length] + ' 结论';
+      res.steps.push(conclusion);
+    }
+    res.hasRealRoots = res.roots.some(function (r) { return !r.complex; });
+    res.plot = null;
+    renumberSteps(res.steps);
+    return res;
+  }
+
   function buildSolution(parsed, originalText) {
+    if (parsed.rational) return buildRationalSolution(parsed, originalText);
     const left = parsed.left, right = parsed.right, v = parsed.variable;
     const diff = P.pTrim(P.pSub(left, right));      // 移项后的标准形式
     const deg = diff.length - 1;

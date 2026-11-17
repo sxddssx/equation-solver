@@ -30,6 +30,8 @@ tr.pass td:last-child{color:#6f7f96}
 <script src="../src/10-poly.js"></script>
 <script src="../src/15-expr.js"></script>
 <script src="../src/20-parser.js"></script>
+<script src="../src/25-rational.js"></script>
+<script src="../src/27-algebra.js"></script>
 <script src="../src/30-quadratic.js"></script>
 <script src="../src/40-solve-core.js"></script>
 <script src="../src/45-polyroots.js"></script>
@@ -38,17 +40,19 @@ tr.pass td:last-child{color:#6f7f96}
 <script src="cases.js"></script>
 <script src="expr-cases.js"></script>
 <script src="plot-cases.js"></script>
+<script src="algebra-cases.js"></script>
 <script src="harness.js"></script>
 <script>
 (function () {
   var NS = window.__EqSolver;
-  var S = { compute: NS.compute, solve: NS.solve, setAngleMode: NS.setAngleMode, version: NS.version };
+  var S = { compute: NS.compute, solve: NS.solve, setAngleMode: NS.setAngleMode, setFactorialMode: NS.setFactorialMode, version: NS.version };
   var H = window.EQ_HARNESS;
 
   var suites = [
     { name: '方程', run: H.runCases, cases: window.EQ_TEST_CASES },
     { name: '算式', run: H.runExprCases, cases: window.EQ_EXPR_CASES },
-    { name: '绘图', run: H.runPlotCases, cases: window.EQ_PLOT_CASES }
+    { name: '绘图', run: H.runPlotCases, cases: window.EQ_PLOT_CASES },
+    { name: '符号代数', run: H.runAlgebraCases, cases: window.EQ_ALGEBRA_CASES || [] }
   ];
 
   var total = 0, passed = 0, failed = 0;

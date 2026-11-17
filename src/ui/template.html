@@ -38,7 +38,8 @@ body{
 #eq{
   flex:1 1 320px; min-width:0; padding:15px 16px; font-size:19px; color:var(--txt);
   background:#0b1220; border:1px solid rgba(255,255,255,.14); border-radius:12px;
-  font-family:"Cascadia Mono",Consolas,"Courier New",monospace; outline:none; transition:.18s;
+   font-family:"Cascadia Mono",Consolas,"Courier New",monospace; outline:none; transition:.18s;
+   resize:vertical;
 }
 #eq:focus{border-color:var(--acc);box-shadow:0 0 0 4px rgba(79,157,255,.16)}
 #eq::placeholder{color:#5a6a80}
@@ -132,22 +133,23 @@ canvas{width:100%;height:260px;display:block;border-radius:12px;background:#0b12
   </header>
 
   <section class="card">
-    <label class="lbl" for="eq">输入方程、算式或绘图命令</label>
+     <label class="lbl" for="eq">输入方程、方程组、表达式或绘图命令</label>
     <div class="input-row">
-      <input id="eq" type="text" autocomplete="off" spellcheck="false"
-             placeholder="2x + 3 = 5x - 9　|　x^3 = 8　|　sin(30) + 1/2　|　plot x^2 - 4">
+      <textarea id="eq" rows="2" autocomplete="off" spellcheck="false"
+              placeholder="x+y=3; x-y=1　|　(x+y)^2　|　2x+3=5x-9　|　plot x^2-4"></textarea>
       <button id="solveBtn" class="btn primary" type="button">计算</button>
       <button id="copyBtn" class="btn" type="button">复制解答</button>
     </div>
     <div class="toolbar">
       <span class="tag">三角函数单位</span>
       <button id="angleBtn" class="btn small ghost" type="button" data-mode="deg">角度制 DEG</button>
-      <span class="tag">含 <code>x</code> 按方程处理，纯数值按算式处理，<code>plot</code> 开头画图像</span>
+      <span class="tag">含未知数且没有等号时自动化简；两条方程用分号分隔求解</span>
     </div>
     <p class="hint">
-      方程：<code>2x+3=5x-9</code>、<code>x²-5x+6=0</code>、<code>x^3-8=0</code>；
+       方程：<code>2x+3=5x-9</code>、<code>2x+3y=7</code>、<code>1/(x-1)=2</code>；
+       方程组：<code>x+y=3; x-y=1</code>；表达式：<code>(x+y)^2</code>、<code>x²-4</code>；
       算式：<code>2^10</code>、<code>5!</code>、<code>(3+4i)/(1-2i)</code>、<code>log(2,8)</code>、<code>nCr(5,2)</code>；
-      绘图：<code>plot sin(x)</code>、<code>plot 1/x</code>。按 <kbd>Enter</kbd> 直接计算，结果用精确有理数与根式表示。
+       绘图：<code>plot sin(x)</code>、<code>plot 1/x</code>。按 <kbd>Enter</kbd> 计算，<kbd>Shift+Enter</kbd> 换行输入方程组。
     </p>
   </section>
 
@@ -160,24 +162,26 @@ canvas{width:100%;height:260px;display:block;border-radius:12px;background:#0b12
     </div>
   </details>
 
-  <footer class="foot">方程 / 算式 / 绘图三合一计算器 · 结果含精确解与数值近似，可复制粘贴</footer>
+   <footer class="foot">方程 / 方程组 / 符号化简 / 算式 / 绘图计算器 · 结果含精确解，可复制粘贴</footer>
 </div>
 <div class="toast" id="toast"></div>
 
 <!-- DEV-SCRIPTS-START -->
-<script src="src/00-frac.js"></script>
-<script src="src/05-complex.js"></script>
-<script src="src/10-poly.js"></script>
-<script src="src/15-expr.js"></script>
-<script src="src/20-parser.js"></script>
-<script src="src/30-quadratic.js"></script>
-<script src="src/40-solve-core.js"></script>
-<script src="src/45-polyroots.js"></script>
-<script src="src/50-plot-model.js"></script>
-<script src="src/90-entry.js"></script>
-<script src="src/ui/app-plot.js"></script>
-<script src="src/ui/app-core.js"></script>
-<script src="src/ui/app-boot.js"></script>
+<script src="../00-frac.js"></script>
+<script src="../05-complex.js"></script>
+<script src="../10-poly.js"></script>
+<script src="../15-expr.js"></script>
+<script src="../20-parser.js"></script>
+<script src="../25-rational.js"></script>
+<script src="../27-algebra.js"></script>
+<script src="../30-quadratic.js"></script>
+<script src="../40-solve-core.js"></script>
+<script src="../45-polyroots.js"></script>
+<script src="../50-plot-model.js"></script>
+<script src="../90-entry.js"></script>
+<script src="app-plot.js"></script>
+<script src="app-core.js"></script>
+<script src="app-boot.js"></script>
 <!-- DEV-SCRIPTS-END -->
 </body>
 </html>

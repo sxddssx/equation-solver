@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 /* 模块 10/10：对外接口
  *   compute(输入)   —— 自动判断是「方程」「算式」还是「绘图命令」
- *   solve(方程)     —— 一元方程（一次 / 二次 / 高次）
+   *   solve(方程)     —— 一元方程（一次 / 二次 / 高次，支持分式方程）
  *   calculate(算式) —— 具体数值（复数、函数、阶乘、排列组合……）
  *   plot(函数)      —— 函数绘图模型
  *   formatReport()  —— 把结果整理成纯文本（命令行、复制按钮）
@@ -40,33 +40,55 @@
 
   /* ---------------- 方程 ---------------- */
   /**
-   * 求解一个一元整式方程（一次 / 二次，以及三次及以上的有理根 + 数值根）。
-   * @param {string} text 例如 "2x+3=5x-9"、"x²-5x+6=0"、"x^3=8"
+    * 求解一个一元方程（整式或分式；三次及以上使用有理根 + 数值根）。
+    * @param {string} text 例如 "2x+3=5x-9"、"x²-5x+6=0"、"1/x=2"
    */
   function solve(text) {
     if (text === undefined || text === null || String(text).trim() === '') {
       return { ok: false, error: '请先输入一个方程，例如 2x + 3 = 0 或 x² - 5x + 6 = 0' };
     }
+    const raw = String(text).trim();
+    if (/[;；\r\n]/.test(raw) || (/[=＝]/g.test(raw) && /[,，]/.test(raw) && !NS.expr.hasFunctionCall(raw))) {
+      return solveSystem(raw);
+    }
+    let algebraParsed;
+    try { algebraParsed = NS.algebra.parse(raw, /[=＝]/.test(raw)); } catch (e) { /* 一元分式等仍用原求解器 */ }
+    if (algebraParsed && algebraParsed.variables.length >= 2 && !NS.expr.hasFunctionCall(raw)) {
+      try { return NS.algebra.simplifyEquation(/[=＝]/.test(raw) ? raw : raw + '=0'); }
+      catch (err) { return { ok: false, error: messageOf(err, '方程化简失败：') }; }
+    }
     let parsed;
     try {
       parsed = NS.parser.parseEquationText(text);
     } catch (err) {
-      if (NS.expr.hasFunctionCall(text)) {
-        return {
-          ok: false,
-          error: '方程里出现了函数（如 sin、log、sqrt），本工具只求解整式方程；' +
-            '如果只是想算一个具体数值，去掉未知数直接输入算式即可（例如 sin(30)）'
-        };
+      /* 只有确实像分式方程时才切换解析路线，避免遮蔽函数或多未知数的原始提示。 */
+      const normalized = NS.parser.normalizeInput(text);
+      if (/[\/]|\^\s*-/.test(normalized) && NS.rationalParser) {
+        try {
+          parsed = NS.rationalParser.parseEquationText(text);
+          parsed.rational = true;
+        } catch (rationalErr) {
+          err = rationalErr;
+        }
       }
-      const unknown = NS.expr.unknownWords(text);
-      if (unknown.length) {
-        return {
-          ok: false,
-          error: '未知的名称：' + unknown[0] +
-            '（只认常数 pi、e、i、ans 和函数名；未知数请用单个字母，例如 x）'
-        };
+      if (!parsed) {
+        if (NS.expr.hasFunctionCall(text)) {
+          return {
+            ok: false,
+            error: '方程里出现了函数（如 sin、log、sqrt），本工具只求解整式方程；' +
+              '如果只是想算一个具体数值，去掉未知数直接输入算式即可（例如 sin(30)）'
+          };
+        }
+        const unknown = NS.expr.unknownWords(text);
+        if (unknown.length) {
+          return {
+            ok: false,
+            error: '未知的名称：' + unknown[0] +
+              '（只认常数 pi、e、i、ans 和函数名；未知数请用单个字母，例如 x）'
+          };
+        }
+        return { ok: false, error: messageOf(err, '无法解析这个方程：') };
       }
-      return { ok: false, error: messageOf(err, '无法解析这个方程：') };
     }
     let res;
     try {
@@ -158,11 +180,28 @@
     return { ok: true, mode: 'plot', input: String(exprText == null ? '' : exprText).trim(), model: model, solutionText: model.note || '' };
   }
 
+  /* ---------------- 符号化简 / 二元一次方程组 ---------------- */
+  function simplify(text) {
+    const raw = String(text == null ? '' : text).trim();
+    try {
+      const payload = raw.replace(/^(?:simplify|化简)\s*/i, '');
+      if (!payload) throw new Error_('请输入需要化简的表达式或方程');
+      const parsed = NS.algebra.parse(payload, /[=＝]/.test(payload));
+      if (parsed.right) return NS.algebra.simplifyEquation(payload);
+      return NS.algebra.simplifyExpression(payload);
+    } catch (err) { return { ok: false, error: messageOf(err, '化简失败：') }; }
+  }
+
+  function solveSystem(text) {
+    try { return NS.algebra.solveSystem(text); }
+    catch (err) { return { ok: false, error: messageOf(err, '方程组求解失败：') }; }
+  }
+
   /* ---------------- 自动分发 ---------------- */
   /**
    * 自动判断输入是什么：
    *   含 =                → 解方程（等号两边都可以有未知数）
-   *   含未知数但没有 =     → 当成 "… = 0" 解方程（保持老版本的写法）
+   *   含未知数但没有 =     → 化简含未知数的表达式
    *   纯数值算式           → 直接算出一个数
    *   plot <函数>         → 画函数图像
    */
@@ -177,8 +216,11 @@
       if (!rest) return { ok: false, error: 'plot 后面缺少函数，例如 plot x^2-4 或 plot sin(x)' };
       return plot(rest, opts);
     }
-    if (raw.indexOf('=') >= 0) return solve(raw);
-    if (NS.expr.hasVariable(raw)) return solve(raw);
+    if (/^(?:simplify|化简)\s*/i.test(raw)) return simplify(raw);
+    if (/[=＝;；\r\n]/.test(raw)) return solve(raw);
+    if (NS.expr.hasVariable(raw)) {
+      return simplify(raw);
+    }
     return calculate(raw);
   }
 
@@ -208,15 +250,29 @@
     return out.join('\n');
   }
 
+  function formatAlgebraReport(res) {
+    const out = [res.mode === 'system' ? '原方程组：' + res.input :
+      (res.mode === 'linear-equation' ? '原方程：' : '原表达式：') + res.input];
+    out.push(res.mode === 'system' ? '解集：' + res.solutionText : '化简结果：' + res.solutionText);
+    res.steps.forEach(function (s) {
+      out.push(''); out.push('【' + s.title + '】');
+      s.lines.forEach(function (line) { out.push('  ' + line); });
+    });
+    return out.join('\n');
+  }
+
   /** 把任意结果整理成纯文本（命令行、复制按钮用） */
   function formatReport(res) {
     if (!res || !res.ok) return '无法计算：' + ((res && res.error) || '未知错误');
     if (res.mode === 'calc') return formatCalcReport(res);
     if (res.mode === 'plot') return NS.plot.ascii(res.model, { width: 61, height: 21 });
+    if (res.mode === 'simplify' || res.mode === 'linear-equation' || res.mode === 'system') return formatAlgebraReport(res);
     return formatEquationReport(res);
   }
 
   NS.solve = solve;
+  NS.simplify = simplify;
+  NS.solveSystem = solveSystem;
   NS.calculate = calculate;
   NS.plotFunction = plot;
   NS.compute = compute;
@@ -230,6 +286,8 @@
   if (typeof module === 'object' && module.exports) {
     module.exports = {
       solve: solve,
+      simplify: simplify,
+      solveSystem: solveSystem,
       calculate: calculate,
       plot: plot,
       compute: compute,

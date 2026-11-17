@@ -42,7 +42,8 @@ body{
 #eq{
   flex:1 1 320px; min-width:0; padding:15px 16px; font-size:19px; color:var(--txt);
   background:#0b1220; border:1px solid rgba(255,255,255,.14); border-radius:12px;
-  font-family:"Cascadia Mono",Consolas,"Courier New",monospace; outline:none; transition:.18s;
+   font-family:"Cascadia Mono",Consolas,"Courier New",monospace; outline:none; transition:.18s;
+   resize:vertical;
 }
 #eq:focus{border-color:var(--acc);box-shadow:0 0 0 4px rgba(79,157,255,.16)}
 #eq::placeholder{color:#5a6a80}
@@ -136,22 +137,23 @@ canvas{width:100%;height:260px;display:block;border-radius:12px;background:#0b12
   </header>
 
   <section class="card">
-    <label class="lbl" for="eq">输入方程、算式或绘图命令</label>
+     <label class="lbl" for="eq">输入方程、方程组、表达式或绘图命令</label>
     <div class="input-row">
-      <input id="eq" type="text" autocomplete="off" spellcheck="false"
-             placeholder="2x + 3 = 5x - 9　|　x^3 = 8　|　sin(30) + 1/2　|　plot x^2 - 4">
+      <textarea id="eq" rows="2" autocomplete="off" spellcheck="false"
+              placeholder="x+y=3; x-y=1　|　(x+y)^2　|　2x+3=5x-9　|　plot x^2-4"></textarea>
       <button id="solveBtn" class="btn primary" type="button">计算</button>
       <button id="copyBtn" class="btn" type="button">复制解答</button>
     </div>
     <div class="toolbar">
       <span class="tag">三角函数单位</span>
       <button id="angleBtn" class="btn small ghost" type="button" data-mode="deg">角度制 DEG</button>
-      <span class="tag">含 <code>x</code> 按方程处理，纯数值按算式处理，<code>plot</code> 开头画图像</span>
+      <span class="tag">含未知数且没有等号时自动化简；两条方程用分号分隔求解</span>
     </div>
     <p class="hint">
-      方程：<code>2x+3=5x-9</code>、<code>x²-5x+6=0</code>、<code>x^3-8=0</code>；
+       方程：<code>2x+3=5x-9</code>、<code>2x+3y=7</code>、<code>1/(x-1)=2</code>；
+       方程组：<code>x+y=3; x-y=1</code>；表达式：<code>(x+y)^2</code>、<code>x²-4</code>；
       算式：<code>2^10</code>、<code>5!</code>、<code>(3+4i)/(1-2i)</code>、<code>log(2,8)</code>、<code>nCr(5,2)</code>；
-      绘图：<code>plot sin(x)</code>、<code>plot 1/x</code>。按 <kbd>Enter</kbd> 直接计算，结果用精确有理数与根式表示。
+       绘图：<code>plot sin(x)</code>、<code>plot 1/x</code>。按 <kbd>Enter</kbd> 计算，<kbd>Shift+Enter</kbd> 换行输入方程组。
     </p>
   </section>
 
@@ -164,7 +166,7 @@ canvas{width:100%;height:260px;display:block;border-radius:12px;background:#0b12
     </div>
   </details>
 
-  <footer class="foot">方程 / 算式 / 绘图三合一计算器 · 结果含精确解与数值近似，可复制粘贴</footer>
+   <footer class="foot">方程 / 方程组 / 符号化简 / 算式 / 绘图计算器 · 结果含精确解，可复制粘贴</footer>
 </div>
 <div class="toast" id="toast"></div>
 
@@ -1383,6 +1385,493 @@ canvas{width:100%;height:260px;display:block;border-radius:12px;background:#0b12
   NS.parser = { normalizeInput: normalizeInput, tokenize: tokenize, Parser: Parser, parseEquationText: parseEquationText };
   NS.CIRCLED = CIRCLED;
 })(typeof globalThis !== 'undefined' ? (globalThis.__EqSolver = globalThis.__EqSolver || {}) : this);
+/* ===================== src/25-rational.js ===================== */
+// SPDX-License-Identifier: MIT
+/* 模块 6/11：有理式解析（分子、分母均为多项式） */
+(function (NS) {
+  'use strict';
+  const Frac = NS.Frac;
+  const Error_ = NS.EquationError;
+  const P = NS.poly;
+  const F = NS.fmt;
+  const ONE = P.ONE;
+  const ZERO = P.ZERO;
+
+  function trim(p) { return P.pTrim(p); }
+  function degree(p) { return trim(p).length - 1; }
+  function isZero(p) { return trim(p).length === 1 && trim(p)[0].isZero(); }
+
+  function normalize(num, den, excluded) {
+    num = trim(num);
+    den = trim(den);
+    if (isZero(den)) throw new Error_('分母不能为 0');
+    if (den.length === 1) {
+      num = P.pScale(num, den[0].inv());
+      den = [ONE];
+    }
+    return { num: num, den: den, excluded: excluded || [] };
+  }
+
+  function mergeExcluded(a, b) { return a.concat(b); }
+
+  function samePoly(a, b) {
+    a = trim(a); b = trim(b);
+    if (a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) if (a[i].cmp(b[i]) !== 0) return false;
+    return true;
+  }
+
+  function uniqueExcluded(list) {
+    const out = [];
+    list.forEach(function (p) {
+      p = trim(p);
+      const lead = p[p.length - 1];
+      if (!lead.isZero()) p = P.pScale(p, lead.inv());
+      if (!out.some(function (old) { return samePoly(old, p); })) out.push(p);
+    });
+    return out;
+  }
+
+  function add(a, b, sign) {
+    const n1 = P.pMul(a.num, b.den);
+    const n2 = P.pMul(b.num, a.den);
+    return normalize(sign > 0 ? P.pAdd(n1, n2) : P.pSub(n1, n2), P.pMul(a.den, b.den), mergeExcluded(a.excluded, b.excluded));
+  }
+
+  function multiply(a, b) {
+    return normalize(P.pMul(a.num, b.num), P.pMul(a.den, b.den), mergeExcluded(a.excluded, b.excluded));
+  }
+
+  function divide(a, b) {
+    if (isZero(b.num)) throw new Error_('除数不能为 0');
+    const excluded = mergeExcluded(a.excluded, b.excluded);
+    if (degree(b.num) > 0) excluded.push(b.num);
+    return normalize(P.pMul(a.num, b.den), P.pMul(a.den, b.num), excluded);
+  }
+
+  function powPoly(p, exponent) {
+    let out = [ONE];
+    for (let i = 0; i < exponent; i++) out = P.pMul(out, p);
+    return out;
+  }
+
+  function power(base, exponent) {
+    if (exponent.den.length !== 1 || !exponent.den[0].isOne() || exponent.num.length !== 1 || exponent.num[0].d !== 1n) {
+      throw new Error_('指数必须是整数常数');
+    }
+    let n = exponent.num[0].n;
+    if (n < -20n || n > 20n) throw new Error_('指数绝对值最大支持 20');
+    const excluded = base.excluded.slice();
+    if (n < 0n) {
+      if (isZero(base.num)) throw new Error_('零不能作为负指数的底数');
+      if (degree(base.num) > 0) excluded.push(base.num);
+      n = -n;
+      return normalize(powPoly(base.den, Number(n)), powPoly(base.num, Number(n)), excluded);
+    }
+    return normalize(powPoly(base.num, Number(n)), powPoly(base.den, Number(n)), excluded);
+  }
+
+  function RationalParser(tokens) {
+    this.tk = tokens;
+    this.pos = 0;
+    this.variable = null;
+  }
+  RationalParser.prototype.peek = function () { return this.tk[this.pos]; };
+  RationalParser.prototype.next = function () { return this.tk[this.pos++]; };
+  RationalParser.prototype.isOp = function (ch) {
+    const k = this.peek();
+    return !!k && k.t === 'op' && k.v === ch;
+  };
+  RationalParser.prototype.expect = function (t) {
+    const k = this.next();
+    if (!k || k.t !== t) throw new Error_('括号不匹配或表达式不完整');
+    return k;
+  };
+  RationalParser.prototype.parseEquation = function () {
+    if (!this.tk.length) throw new Error_('请输入一个方程，例如 1/x = 2');
+    const left = this.parseExpr();
+    let right = normalize([ZERO], [ONE]);
+    if (this.peek() && this.peek().t === 'eq') {
+      this.next();
+      right = this.parseExpr();
+    }
+    if (this.pos < this.tk.length) throw new Error_('等号后面还有无法解析的内容，请检查运算符和括号');
+    if (!this.variable) this.variable = 'x';
+    return {
+      left: left, right: right, variable: this.variable,
+      normalized: NS.parser.normalizeInput(this.source),
+      crossLeft: P.pMul(left.num, right.den),
+      crossRight: P.pMul(right.num, left.den),
+      excluded: mergeExcluded(left.excluded, right.excluded)
+    };
+  };
+  RationalParser.prototype.parseExpr = function () {
+    let node = this.parseTerm();
+    for (;;) {
+      if (this.isOp('+') || this.isOp('-')) {
+        const op = this.next().v;
+        node = add(node, this.parseTerm(), op === '+' ? 1 : -1);
+      } else break;
+    }
+    return node;
+  };
+  RationalParser.prototype.parseTerm = function () {
+    let node = this.parseUnary();
+    for (;;) {
+      const k = this.peek();
+      if (!k) break;
+      if (k.t === 'op' && (k.v === '*' || k.v === '/')) {
+        this.next();
+        const rhs = this.parseUnary();
+        node = k.v === '*' ? multiply(node, rhs) : divide(node, rhs);
+      } else if (k.t === 'num' || k.t === 'id' || k.t === 'lp') {
+        node = multiply(node, this.parseUnary());
+      } else break;
+    }
+    return node;
+  };
+  RationalParser.prototype.parseUnary = function () {
+    if (this.isOp('+') || this.isOp('-')) {
+      const op = this.next().v;
+      const value = this.parseUnary();
+      return op === '+' ? value : normalize(P.pNeg(value.num), value.den, value.excluded);
+    }
+    return this.parsePower();
+  };
+  RationalParser.prototype.parsePower = function () {
+    const base = this.parsePrimary();
+    if (this.isOp('^')) {
+      this.next();
+      return power(base, this.parseUnary());
+    }
+    return base;
+  };
+  RationalParser.prototype.parsePrimary = function () {
+    const k = this.next();
+    if (!k) throw new Error_('表达式不完整，请检查是否漏写了数字或符号');
+    if (k.t === 'num') return normalize([k.v], [ONE]);
+    if (k.t === 'id') {
+      if (!this.variable) this.variable = k.v;
+      else if (this.variable.toLowerCase() !== k.v.toLowerCase()) {
+        throw new Error_('目前只支持一个未知数（同时出现了 ' + this.variable + ' 和 ' + k.v + '）');
+      }
+      return normalize([ZERO, ONE], [ONE]);
+    }
+    if (k.t === 'lp') {
+      const inner = this.parseExpr();
+      this.expect('rp');
+      return inner;
+    }
+    throw new Error_('符号位置不对：' + (k.v || k.t));
+  };
+
+  function formatRational(value, variable) {
+    const numerator = F.polyToText(value.num, variable);
+    if (value.den.length === 1 && value.den[0].isOne()) return numerator;
+    return '(' + numerator + ')/(' + F.polyToText(value.den, variable) + ')';
+  }
+
+  function parseRationalEquationText(text) {
+    const normalized = NS.parser.normalizeInput(text);
+    const parser = new RationalParser(NS.parser.tokenize(normalized));
+    parser.source = text;
+    const parsed = parser.parseEquation();
+    parsed.normalized = normalized;
+    parsed.leftText = formatRational(parsed.left, parsed.variable);
+    parsed.rightText = formatRational(parsed.right, parsed.variable);
+    parsed.denominatorText = F.polyToText(P.pMul(parsed.left.den, parsed.right.den), parsed.variable);
+    parsed.restrictions = uniqueExcluded(parsed.excluded).map(function (p) { return trim(p); });
+    return parsed;
+  }
+
+  NS.rationalParser = { parseEquationText: parseRationalEquationText };
+})(typeof globalThis !== 'undefined' ? (globalThis.__EqSolver = globalThis.__EqSolver || {}) : this);
+
+/* ===================== src/27-algebra.js ===================== */
+// SPDX-License-Identifier: MIT
+/* 精确符号代数：多变量整式化简、二元一次方程整理与方程组求解。 */
+(function (NS) {
+  'use strict';
+  const Error_ = NS.EquationError;
+  const F = NS.fmt;
+  const ZERO = NS.poly.ZERO, ONE = NS.poly.ONE;
+  const LIMIT = 1000;
+
+  /* 单项式键是按字母排序的变量串，例如 xxy 表示 x²y。空串表示常数项。 */
+  function constant(c) { return c.isZero() ? new Map() : new Map([['', c]]); }
+  function put(p, key, c) {
+    if (c.isZero()) p.delete(key);
+    else p.set(key, c);
+    if (p.size > LIMIT) throw new Error_('展开后的项数太多（最多 1000 项）');
+  }
+  function add(a, b) {
+    const out = new Map(a);
+    b.forEach(function (c, k) { put(out, k, (out.get(k) || ZERO).add(c)); });
+    return out;
+  }
+  function scale(a, c) {
+    const out = new Map();
+    a.forEach(function (v, k) { put(out, k, v.mul(c)); });
+    return out;
+  }
+  function sub(a, b) { return add(a, scale(b, ONE.neg())); }
+  function mul(a, b) {
+    const out = new Map();
+    a.forEach(function (c, k) {
+      b.forEach(function (d, j) {
+        const key = (k + j).split('').sort().join('');
+        if (key.length > 20) throw new Error_('化简后的总次数过高（最多 20 次）');
+        put(out, key, (out.get(key) || ZERO).add(c.mul(d)));
+      });
+    });
+    return out;
+  }
+  function scalar(p) {
+    if (Array.from(p.keys()).some(function (k) { return k !== ''; })) return null;
+    return p.get('') || ZERO;
+  }
+  function power(a, exp) {
+    const c = scalar(exp);
+    if (!c || c.d !== 1n || c.n < 0n || c.n > 20n) {
+      throw new Error_('化简的指数必须是 0~20 的整数常数');
+    }
+    let out = constant(ONE);
+    for (let i = 0n; i < c.n; i++) out = mul(out, a);
+    return out;
+  }
+
+  /* 沿用精确分词与运算优先级，只替换多项式运算和变量收集。 */
+  function Parser(tokens) {
+    NS.parser.Parser.call(this, tokens);
+    this.variables = [];
+  }
+  Parser.prototype = Object.create(NS.parser.Parser.prototype);
+  Parser.prototype.constructor = Parser;
+  Parser.prototype.parseExpr = function () {
+    let p = this.parseTerm();
+    while (this.isOp('+') || this.isOp('-')) {
+      const op = this.next().v, q = this.parseTerm();
+      p = op === '+' ? add(p, q) : sub(p, q);
+    }
+    return p;
+  };
+  Parser.prototype.parseTerm = function () {
+    let p = this.parseUnary();
+    for (;;) {
+      const t = this.peek();
+      if (!t) break;
+      if (this.isOp('*') || this.isOp('/')) {
+        const op = this.next().v, q = this.parseUnary();
+        if (op === '*') p = mul(p, q);
+        else {
+          const c = scalar(q);
+          if (!c) throw new Error_('整式化简暂只支持除以非零常数，分母不能含未知数');
+          if (c.isZero()) throw new Error_('除数不能为 0');
+          p = scale(p, c.inv());
+        }
+      } else if (t.t === 'num' || t.t === 'id' || t.t === 'lp') p = mul(p, this.parseUnary());
+      else break;
+    }
+    return p;
+  };
+  Parser.prototype.parseUnary = function () {
+    if (this.isOp('+')) { this.next(); return this.parseUnary(); }
+    if (this.isOp('-')) { this.next(); return scale(this.parseUnary(), ONE.neg()); }
+    return this.parsePower();
+  };
+  Parser.prototype.parsePower = function () {
+    const p = this.parsePrimary();
+    if (!this.isOp('^')) return p;
+    this.next();
+    return power(p, this.parseUnary());
+  };
+  Parser.prototype.parsePrimary = function () {
+    const t = this.next();
+    if (!t) throw new Error_('表达式不完整，请检查是否漏写了数字或符号');
+    if (t.t === 'num') return constant(t.v);
+    if (t.t === 'id') {
+      const v = t.v.toLowerCase();
+      if (this.variables.indexOf(v) < 0) this.variables.push(v);
+      return new Map([[v, ONE]]);
+    }
+    if (t.t === 'lp') {
+      const p = this.parseExpr();
+      this.expect('rp');
+      return p;
+    }
+    throw new Error_('符号位置不对：' + (t.v || t.t));
+  };
+
+  function parse(text, equation) {
+    const raw = String(text == null ? '' : text).trim();
+    if (!raw) throw new Error_('请输入需要化简的表达式或方程');
+    if (raw.length > 4000) throw new Error_('表达式太长（最多 4000 个字符）');
+    // 阻止把常数名、函数名和拼错的长单词逐字母当作变量。
+    const calls = raw.match(/[A-Za-z_][A-Za-z0-9_]*\s*\(/g) || [];
+    calls.forEach(function (call) {
+      const name = call.replace(/\s*\($/, '').toLowerCase();
+      if (name.length > 1 && !NS.expr.FUNCTIONS[name]) throw new Error_('未知的名称：' + name);
+    });
+    if (NS.expr.hasFunctionCall(raw)) throw new Error_('符号化简暂不支持函数，只支持有理数系数的整式');
+    const words = raw.match(/[a-zA-Z]+/g) || [];
+    words.forEach(function (w) {
+      const name = w.toLowerCase();
+      if (NS.expr.CONSTANTS[name] || name === 'ans' || NS.expr.FUNCTIONS[name]) {
+        throw new Error_('符号化简只支持单字母未知数和有理数系数；不支持名称：' + w);
+      }
+    });
+    const normalized = NS.parser.normalizeInput(raw).replace(/\*\*/g, '^');
+    const parser = new Parser(NS.parser.tokenize(normalized));
+    const left = parser.parseExpr();
+    let right = null;
+    if (parser.peek() && parser.peek().t === 'eq') {
+      if (!equation) throw new Error_('表达式里不能包含等号');
+      parser.next(); right = parser.parseExpr();
+    } else if (equation) throw new Error_('方程需要一个等号，例如 2x+y=3');
+    if (parser.peek()) throw new Error_('存在多余的内容，请检查等号、括号和运算符');
+    return { left: left, right: right, variables: parser.variables.sort(), normalized: normalized };
+  }
+
+  function toText(p) {
+    const keys = Array.from(p.keys()).sort(function (a, b) {
+      return b.length - a.length || (a < b ? -1 : a > b ? 1 : 0);
+    });
+    const parts = [];
+    keys.forEach(function (k) {
+      const c = p.get(k), neg = c.n < 0n, a = c.abs();
+      const vars = k.replace(/([a-z])\1*/g, function (s, v) {
+        return v + (s.length === 1 ? '' : s.length === 2 ? '²' : s.length === 3 ? '³' : '^' + s.length);
+      });
+      const body = k ? (a.isOne() ? '' : F.fmtCoef(a)) + vars : F.fmtFrac(a);
+      parts.push((parts.length ? (neg ? ' - ' : ' + ') : (neg ? '-' : '')) + body);
+    });
+    return parts.join('') || '0';
+  }
+  function step(res, title, lines) {
+    res.steps.push({ title: (NS.CIRCLED[res.steps.length] || (res.steps.length + 1)) + ' ' + title, lines: lines });
+  }
+  function base(text, mode) { return { ok: true, mode: mode, input: String(text).trim(), steps: [] }; }
+
+  function simplifyExpression(text) {
+    const p = parse(text, false), res = base(text, 'simplify');
+    res.variables = p.variables;
+    res.simplified = res.solutionText = toText(p.left);
+    res.typeName = '含未知数的表达式化简';
+    step(res, '原表达式', [res.input]);
+    step(res, '展开括号、合并同类项', ['按分配律展开乘法和非负整数幂；变量及各变量次数相同的项合并，系数用精确分数计算。', res.simplified]);
+    step(res, '化简结果', [res.simplified]);
+    return res;
+  }
+
+  function linear(text) {
+    const p = parse(text, true), diff = sub(p.left, p.right);
+    if (p.variables.length > 2) throw new Error_('二元一次方程最多支持两个未知数');
+    if (Array.from(diff.keys()).some(function (k) { return k.length > 1; })) {
+      throw new Error_('化简后不是一次方程：不能含平方项或未知数之间的乘积');
+    }
+    const terms = new Map(diff); terms.delete('');
+    const c = (diff.get('') || ZERO).neg();
+    return { variables: p.variables, terms: terms, c: c, left: toText(p.left), right: toText(p.right) };
+  }
+  function primitive(row) {
+    const vals = Array.from(row.terms.values()).concat([row.c]);
+    let lcm = 1n, gcd = 0n;
+    vals.forEach(function (v) { lcm = NS.util.lcmBig(lcm, v.d); });
+    vals.forEach(function (v) { gcd = NS.util.gcdBig(gcd, v.n * (lcm / v.d)); });
+    if (gcd === 0n) return row;
+    const firstKey = Array.from(row.terms.keys()).sort()[0];
+    const first = firstKey ? row.terms.get(firstKey) : row.c;
+    const factor = new NS.Frac(first.n < 0n ? -lcm : lcm, gcd);
+    return { terms: scale(row.terms, factor), c: row.c.mul(factor) };
+  }
+  function rowText(row) { return toText(row.terms) + ' = ' + F.fmtFrac(row.c); }
+  function simplifyEquation(text) {
+    const row = linear(text), clean = primitive(row), res = base(text, 'linear-equation');
+    res.variables = row.variables;
+    res.standard = res.simplified = res.solutionText = rowText(clean);
+    res.typeName = '二元一次方程化简';
+    res.coefficients = {};
+    row.variables.forEach(function (v) { res.coefficients[v] = F.fmtFrac(clean.terms.get(v) || ZERO); });
+    res.coefficients.constant = F.fmtFrac(clean.c);
+    res.solutionType = clean.terms.size ? 'relation' : clean.c.isZero() ? 'identity' : 'none';
+    res.note = clean.terms.size
+      ? '这是未知数之间的关系。输入两条独立的一次方程可以求出唯一解。'
+      : clean.c.isZero() ? '恒等式：所有实数取值都满足原方程。' : '矛盾等式：原方程无解。';
+    step(res, '展开并合并两边', [row.left + ' = ' + row.right]);
+    step(res, '移项整理', ['未知数项移到左边，常数项移到右边。', rowText(row)]);
+    step(res, '去分母并约去公因数', [res.standard, res.note]);
+    return res;
+  }
+  function splitSystem(text) {
+    if (Array.isArray(text)) return text.map(function (s) { return String(s).trim(); });
+    return String(text == null ? '' : text).trim().replace(/^\{([\s\S]*)\}$/, '$1')
+      .split(/[;；\r\n,，]+/).map(function (s) { return s.trim(); });
+  }
+  function solveSystem(text) {
+    const equations = splitSystem(text);
+    if (equations.length !== 2 || equations.some(function (s) { return !s; })) {
+      throw new Error_('请输入两条一次方程，用分号或换行分隔，例如 x+y=3; x-y=1');
+    }
+    const rows = equations.map(linear);
+    const vars = Array.from(new Set(rows[0].variables.concat(rows[1].variables))).sort();
+    if (vars.length !== 2) throw new Error_('二元一次方程组需要恰好两个未知数');
+    const u = vars[0], v = vars[1];
+    const a = rows[0].terms.get(u) || ZERO, b = rows[0].terms.get(v) || ZERO, c = rows[0].c;
+    const d = rows[1].terms.get(u) || ZERO, e = rows[1].terms.get(v) || ZERO, f = rows[1].c;
+    const det = a.mul(e).sub(b.mul(d));
+    const res = base(equations.join('; '), 'system');
+    res.variables = vars;
+    res.typeName = '二元一次方程组';
+    res.standardEquations = rows.map(rowText);
+    step(res, '整理方程组', res.standardEquations.map(function (s, i) { return (i ? '② ' : '① ') + s; }));
+    if (!det.isZero()) {
+      const dx = c.mul(e).sub(b.mul(f)), dy = a.mul(f).sub(c.mul(d));
+      const x = dx.div(det), y = dy.div(det);
+      res.solutionType = 'unique';
+      res.values = {};
+      res.values[u] = F.fmtFrac(x); res.values[v] = F.fmtFrac(y);
+      res.solutionLines = [u + ' = ' + F.fmtFrac(x), v + ' = ' + F.fmtFrac(y)];
+      step(res, '消元求解', [
+        '设原式整理为 a' + u + ' + b' + v + ' = c，d' + u + ' + e' + v + ' = f。',
+        'a = ' + a + '，b = ' + b + '，c = ' + c + '；d = ' + d + '，e = ' + e + '，f = ' + f,
+        'e × ① − b × ②：(' + F.fmtFrac(det) + ')' + u + ' = ' + F.fmtFrac(dx),
+        'a × ② − d × ①：(' + F.fmtFrac(det) + ')' + v + ' = ' + F.fmtFrac(dy)
+      ].concat(res.solutionLines));
+      step(res, '代入验算', rows.map(function (r, i) {
+        const lhs = (r.terms.get(u) || ZERO).mul(x).add((r.terms.get(v) || ZERO).mul(y));
+        return '第 ' + (i + 1) + ' 条：左边 = ' + F.fmtFrac(lhs) + '，右边 = ' + F.fmtFrac(r.c) + '，成立 ✓';
+      }));
+    } else {
+      const impossible = rows.some(function (r) { return r.terms.size === 0 && !r.c.isZero(); }) ||
+        !a.mul(f).sub(c.mul(d)).isZero() || !b.mul(f).sub(c.mul(e)).isZero();
+      if (impossible) {
+        res.solutionType = 'none'; res.solutionLines = ['无解'];
+        step(res, '判断相容性', ['两条方程消元后出现矛盾，无法同时成立。']);
+      } else {
+        res.solutionType = 'infinite';
+        const r = rows.find(function (row) { return row.terms.size; });
+        if (!r) res.solutionLines = [u + '、' + v + ' 均可取任意实数'];
+        else {
+          // 优先将第二个变量设为参数；退化到只有一个变量时也保留另一个自由变量。
+          const pivot = (r.terms.get(u) || ZERO).isZero() ? v : u;
+          const free = pivot === u ? v : u;
+          const coef = r.terms.get(pivot), other = r.terms.get(free) || ZERO;
+          const param = ['t', 's', 'r'].find(function (name) { return vars.indexOf(name) < 0; });
+          const expr = constant(r.c.div(coef));
+          put(expr, param, other.neg().div(coef));
+          res.solutionLines = [pivot + ' = ' + toText(expr), free + ' = ' + param, param + ' 为任意实数'];
+        }
+        step(res, '表示无穷多解', ['两条方程的有效约束相同，至少有一个变量可以自由取值。'].concat(res.solutionLines));
+      }
+    }
+    res.solutionText = res.solutionLines.join('，');
+    step(res, '结论', [res.solutionText]);
+    return res;
+  }
+  NS.algebra = { parse: parse, toText: toText, simplifyExpression: simplifyExpression,
+    simplifyEquation: simplifyEquation, solveSystem: solveSystem, splitSystem: splitSystem };
+})(typeof globalThis !== 'undefined' ? (globalThis.__EqSolver = globalThis.__EqSolver || {}) : this);
+
 /* ===================== src/30-quadratic.js ===================== */
 // SPDX-License-Identifier: MIT
 /* 模块 6/10：二次方程求解用的数学工具（判别式、根式化简、精确根格式化） */
@@ -1568,7 +2057,154 @@ canvas{width:100%;height:260px;display:block;border-radius:12px;background:#0b12
     if (ok && lines.length > 1) stepper.push('代入验算', lines);
   }
 
+  function evalPolyNumeric(poly, re, im) {
+    let zr = 0, zi = 0;
+    for (let k = poly.length - 1; k >= 0; k--) {
+      const c = poly[k].toNumber();
+      const nr = zr * re - zi * im + c;
+      const ni = zr * im + zi * re;
+      zr = nr; zi = ni;
+      if (!isFinite(zr) || !isFinite(zi)) return Infinity;
+    }
+    return Math.hypot(zr, zi);
+  }
+
+  function restrictionText(restrictions, v) {
+    return restrictions.map(function (p) { return F.polyToText(p, v) + ' ≠ 0'; }).join('，');
+  }
+
+  function rootHitsRestriction(root, restrictions) {
+    return restrictions.some(function (p) {
+      /* 有理根用精确分数代入，避免把靠近极点但合法的根当成增根。 */
+      if (!root.numeric && /^[-+]?\d+(?:\/\d+)?$/.test(String(root.exact))) {
+        let x;
+        try { x = Frac.parse(root.exact); } catch (e) { x = null; }
+        if (x) {
+          let exact = new Frac(0n);
+          for (let i = p.length - 1; i >= 0; i--) exact = exact.mul(x).add(p[i]);
+          return exact.isZero();
+        }
+      }
+      const value = evalPolyNumeric(p, root.re, root.im);
+      const magnitude = Math.max(1, Math.hypot(root.re, root.im));
+      let scale = 0;
+      p.forEach(function (c, i) { scale += Math.abs(c.toNumber()) * Math.pow(magnitude, i); });
+      return isFinite(value) && value <= 1e-8 * Math.max(1, scale);
+    });
+  }
+
+  function solutionTypeForRoots(res) {
+    if (!res.roots.length) return 'none';
+    if (res.solutionType === 'high-degree') return 'high-degree';
+    if (res.roots.some(function (r) { return r.complex; })) return 'complex';
+    if (res.roots.length > 1) return 'two-roots';
+    return (res.roots[0].mult || 1) > 1 ? 'double' : 'linear';
+  }
+
+  function relabelRoots(res, v) {
+    const lines = [];
+    res.roots.forEach(function (r, i) {
+      const mult = r.mult > 1 ? '（' + (r.mult === 2 ? '二重根' : r.mult + ' 重根') + '）' : '';
+      const label = res.roots.length > 1
+        ? v + NS.polyroots.subscript(i + 1) + (r.numeric ? ' ≈ ' : ' = ') + r.exact + mult
+        : v + (r.numeric ? ' ≈ ' : ' = ') + r.exact + mult;
+      r.expr = label;
+      lines.push(label);
+    });
+    res.solutionLines = lines;
+    res.solutionText = lines.join('，');
+  }
+
+  function renumberSteps(steps) {
+    steps.forEach(function (step, i) {
+      const title = String(step.title).replace(/^[^\s]+\s+/, '');
+      step.title = NS.CIRCLED[i] + ' ' + title;
+    });
+  }
+
+  /**
+   * 交叉相乘后的多项式根还需要经过原分母检查，否则会把增根当成答案。
+   * 这里在统一整式求解完成后做定义域过滤，避免复制一套一次/二次/高次求根逻辑。
+   */
+  function buildRationalSolution(parsed, originalText) {
+    const work = {
+      left: parsed.crossLeft,
+      right: parsed.crossRight,
+      variable: parsed.variable,
+      normalized: parsed.normalized,
+      rational: false
+    };
+    const res = buildSolution(work, originalText);
+    const restrictions = parsed.restrictions || [];
+    const v = parsed.variable;
+    const domain = restrictionText(restrictions, v);
+    res.rational = true;
+    res.left = parsed.leftText;
+    res.right = parsed.rightText;
+    res.domainRestrictions = domain;
+    res.denominator = parsed.denominatorText;
+
+    if (res.steps.length) res.steps[0].lines = [String(originalText).trim()];
+    res.steps.splice(1, 0, {
+      title: NS.CIRCLED[1] + ' 交叉相乘',
+      lines: [
+        '定义域限制：' + (domain || '分母恒不为 0') + '。',
+        '在上述限制下交叉相乘，得到：' + F.polyToText(parsed.crossLeft, v) + ' = ' + F.polyToText(parsed.crossRight, v)
+      ]
+    });
+
+    /* 先移除整式阶段已经做过的验算，过滤后再对合法根验算。 */
+    res.steps = res.steps.filter(function (s) { return s.title.indexOf('代入验算') < 0; });
+    const conclusion = res.steps.length ? res.steps.pop() : null;
+    const invalid = res.roots.filter(function (r) { return rootHitsRestriction(r, restrictions); });
+    res.roots = res.roots.filter(function (r) { return !rootHitsRestriction(r, restrictions); });
+
+    if (res.solutionType === 'identity') {
+      res.solutionLines = [domain ? '满足 ' + domain + ' 的所有实数' : '任意实数'];
+      res.solutionText = res.solutionLines[0];
+      res.steps.push({ title: NS.CIRCLED[res.steps.length] + ' 定义域', lines: [
+        domain ? '交叉相乘后得到恒等式，但原方程的分母不能为 0。' + domain + '。' : '原方程的分母恒不为 0。',
+        '所以解集是：' + res.solutionText
+      ] });
+    } else if (invalid.length) {
+      res.steps.push({ title: NS.CIRCLED[res.steps.length] + ' 检查定义域', lines: [
+        '交叉相乘得到的候选根中，' + invalid.map(function (r) { return r.exact; }).join('、') +
+        ' 使原分母为 0，属于增根，必须舍去。',
+        '保留满足定义域限制的根。'
+      ] });
+      if (!res.roots.length) {
+        res.solutionType = 'none';
+        res.solutionLines = ['无解', '（所有候选根都是分母为 0 的增根）'];
+        res.solutionText = '无解';
+      } else {
+        res.solutionType = solutionTypeForRoots(res);
+        relabelRoots(res, v);
+      }
+    } else {
+      res.steps.push({ title: NS.CIRCLED[res.steps.length] + ' 检查定义域', lines: [
+        domain ? '求得的根都满足定义域限制：' + domain + '。' : '求得的根都满足定义域限制。'
+      ] });
+      if (res.roots.length) relabelRoots(res, v);
+    }
+
+    if (res.roots.length) verifyStep(res, NS.poly.pSub(parsed.crossLeft, parsed.crossRight), v, { push: function (title, lines) {
+      res.steps.push({ title: NS.CIRCLED[res.steps.length] + ' ' + title, lines: lines });
+    } });
+    if (conclusion) {
+      if (res.solutionType === 'none' && invalid.length) conclusion.lines = ['解集：无解（候选根均不在定义域内）'];
+      else if (res.solutionType === 'identity') conclusion.lines = ['解集：' + res.solutionText];
+      else conclusion.lines = ['解集：' + res.solutionText];
+      conclusion.title = NS.CIRCLED[res.steps.length] + ' 结论';
+      res.steps.push(conclusion);
+    }
+    res.hasRealRoots = res.roots.some(function (r) { return !r.complex; });
+    res.plot = null;
+    renumberSteps(res.steps);
+    return res;
+  }
+
   function buildSolution(parsed, originalText) {
+    if (parsed.rational) return buildRationalSolution(parsed, originalText);
     const left = parsed.left, right = parsed.right, v = parsed.variable;
     const diff = P.pTrim(P.pSub(left, right));      // 移项后的标准形式
     const deg = diff.length - 1;
@@ -1820,6 +2456,7 @@ canvas{width:100%;height:260px;display:block;border-radius:12px;background:#0b12
   NS.buildSolution = buildSolution;
   NS.residual = residual;
 })(typeof globalThis !== 'undefined' ? (globalThis.__EqSolver = globalThis.__EqSolver || {}) : this);
+
 /* ===================== src/45-polyroots.js ===================== */
 // SPDX-License-Identifier: MIT
 /* 模块 8/10：高次整式方程（三次及以上）
@@ -2854,7 +3491,7 @@ canvas{width:100%;height:260px;display:block;border-radius:12px;background:#0b12
 // SPDX-License-Identifier: MIT
 /* 模块 10/10：对外接口
  *   compute(输入)   —— 自动判断是「方程」「算式」还是「绘图命令」
- *   solve(方程)     —— 一元方程（一次 / 二次 / 高次）
+   *   solve(方程)     —— 一元方程（一次 / 二次 / 高次，支持分式方程）
  *   calculate(算式) —— 具体数值（复数、函数、阶乘、排列组合……）
  *   plot(函数)      —— 函数绘图模型
  *   formatReport()  —— 把结果整理成纯文本（命令行、复制按钮）
@@ -2893,33 +3530,55 @@ canvas{width:100%;height:260px;display:block;border-radius:12px;background:#0b12
 
   /* ---------------- 方程 ---------------- */
   /**
-   * 求解一个一元整式方程（一次 / 二次，以及三次及以上的有理根 + 数值根）。
-   * @param {string} text 例如 "2x+3=5x-9"、"x²-5x+6=0"、"x^3=8"
+    * 求解一个一元方程（整式或分式；三次及以上使用有理根 + 数值根）。
+    * @param {string} text 例如 "2x+3=5x-9"、"x²-5x+6=0"、"1/x=2"
    */
   function solve(text) {
     if (text === undefined || text === null || String(text).trim() === '') {
       return { ok: false, error: '请先输入一个方程，例如 2x + 3 = 0 或 x² - 5x + 6 = 0' };
     }
+    const raw = String(text).trim();
+    if (/[;；\r\n]/.test(raw) || (/[=＝]/g.test(raw) && /[,，]/.test(raw) && !NS.expr.hasFunctionCall(raw))) {
+      return solveSystem(raw);
+    }
+    let algebraParsed;
+    try { algebraParsed = NS.algebra.parse(raw, /[=＝]/.test(raw)); } catch (e) { /* 一元分式等仍用原求解器 */ }
+    if (algebraParsed && algebraParsed.variables.length >= 2 && !NS.expr.hasFunctionCall(raw)) {
+      try { return NS.algebra.simplifyEquation(/[=＝]/.test(raw) ? raw : raw + '=0'); }
+      catch (err) { return { ok: false, error: messageOf(err, '方程化简失败：') }; }
+    }
     let parsed;
     try {
       parsed = NS.parser.parseEquationText(text);
     } catch (err) {
-      if (NS.expr.hasFunctionCall(text)) {
-        return {
-          ok: false,
-          error: '方程里出现了函数（如 sin、log、sqrt），本工具只求解整式方程；' +
-            '如果只是想算一个具体数值，去掉未知数直接输入算式即可（例如 sin(30)）'
-        };
+      /* 只有确实像分式方程时才切换解析路线，避免遮蔽函数或多未知数的原始提示。 */
+      const normalized = NS.parser.normalizeInput(text);
+      if (/[\/]|\^\s*-/.test(normalized) && NS.rationalParser) {
+        try {
+          parsed = NS.rationalParser.parseEquationText(text);
+          parsed.rational = true;
+        } catch (rationalErr) {
+          err = rationalErr;
+        }
       }
-      const unknown = NS.expr.unknownWords(text);
-      if (unknown.length) {
-        return {
-          ok: false,
-          error: '未知的名称：' + unknown[0] +
-            '（只认常数 pi、e、i、ans 和函数名；未知数请用单个字母，例如 x）'
-        };
+      if (!parsed) {
+        if (NS.expr.hasFunctionCall(text)) {
+          return {
+            ok: false,
+            error: '方程里出现了函数（如 sin、log、sqrt），本工具只求解整式方程；' +
+              '如果只是想算一个具体数值，去掉未知数直接输入算式即可（例如 sin(30)）'
+          };
+        }
+        const unknown = NS.expr.unknownWords(text);
+        if (unknown.length) {
+          return {
+            ok: false,
+            error: '未知的名称：' + unknown[0] +
+              '（只认常数 pi、e、i、ans 和函数名；未知数请用单个字母，例如 x）'
+          };
+        }
+        return { ok: false, error: messageOf(err, '无法解析这个方程：') };
       }
-      return { ok: false, error: messageOf(err, '无法解析这个方程：') };
     }
     let res;
     try {
@@ -3011,11 +3670,28 @@ canvas{width:100%;height:260px;display:block;border-radius:12px;background:#0b12
     return { ok: true, mode: 'plot', input: String(exprText == null ? '' : exprText).trim(), model: model, solutionText: model.note || '' };
   }
 
+  /* ---------------- 符号化简 / 二元一次方程组 ---------------- */
+  function simplify(text) {
+    const raw = String(text == null ? '' : text).trim();
+    try {
+      const payload = raw.replace(/^(?:simplify|化简)\s*/i, '');
+      if (!payload) throw new Error_('请输入需要化简的表达式或方程');
+      const parsed = NS.algebra.parse(payload, /[=＝]/.test(payload));
+      if (parsed.right) return NS.algebra.simplifyEquation(payload);
+      return NS.algebra.simplifyExpression(payload);
+    } catch (err) { return { ok: false, error: messageOf(err, '化简失败：') }; }
+  }
+
+  function solveSystem(text) {
+    try { return NS.algebra.solveSystem(text); }
+    catch (err) { return { ok: false, error: messageOf(err, '方程组求解失败：') }; }
+  }
+
   /* ---------------- 自动分发 ---------------- */
   /**
    * 自动判断输入是什么：
    *   含 =                → 解方程（等号两边都可以有未知数）
-   *   含未知数但没有 =     → 当成 "… = 0" 解方程（保持老版本的写法）
+   *   含未知数但没有 =     → 化简含未知数的表达式
    *   纯数值算式           → 直接算出一个数
    *   plot <函数>         → 画函数图像
    */
@@ -3030,8 +3706,11 @@ canvas{width:100%;height:260px;display:block;border-radius:12px;background:#0b12
       if (!rest) return { ok: false, error: 'plot 后面缺少函数，例如 plot x^2-4 或 plot sin(x)' };
       return plot(rest, opts);
     }
-    if (raw.indexOf('=') >= 0) return solve(raw);
-    if (NS.expr.hasVariable(raw)) return solve(raw);
+    if (/^(?:simplify|化简)\s*/i.test(raw)) return simplify(raw);
+    if (/[=＝;；\r\n]/.test(raw)) return solve(raw);
+    if (NS.expr.hasVariable(raw)) {
+      return simplify(raw);
+    }
     return calculate(raw);
   }
 
@@ -3061,15 +3740,29 @@ canvas{width:100%;height:260px;display:block;border-radius:12px;background:#0b12
     return out.join('\n');
   }
 
+  function formatAlgebraReport(res) {
+    const out = [res.mode === 'system' ? '原方程组：' + res.input :
+      (res.mode === 'linear-equation' ? '原方程：' : '原表达式：') + res.input];
+    out.push(res.mode === 'system' ? '解集：' + res.solutionText : '化简结果：' + res.solutionText);
+    res.steps.forEach(function (s) {
+      out.push(''); out.push('【' + s.title + '】');
+      s.lines.forEach(function (line) { out.push('  ' + line); });
+    });
+    return out.join('\n');
+  }
+
   /** 把任意结果整理成纯文本（命令行、复制按钮用） */
   function formatReport(res) {
     if (!res || !res.ok) return '无法计算：' + ((res && res.error) || '未知错误');
     if (res.mode === 'calc') return formatCalcReport(res);
     if (res.mode === 'plot') return NS.plot.ascii(res.model, { width: 61, height: 21 });
+    if (res.mode === 'simplify' || res.mode === 'linear-equation' || res.mode === 'system') return formatAlgebraReport(res);
     return formatEquationReport(res);
   }
 
   NS.solve = solve;
+  NS.simplify = simplify;
+  NS.solveSystem = solveSystem;
   NS.calculate = calculate;
   NS.plotFunction = plot;
   NS.compute = compute;
@@ -3083,6 +3776,8 @@ canvas{width:100%;height:260px;display:block;border-radius:12px;background:#0b12
   if (typeof module === 'object' && module.exports) {
     module.exports = {
       solve: solve,
+      simplify: simplify,
+      solveSystem: solveSystem,
       calculate: calculate,
       plot: plot,
       compute: compute,
@@ -3305,6 +4000,7 @@ canvas{width:100%;height:260px;display:block;border-radius:12px;background:#0b12
     if (res.coefficients.c !== undefined) addChip(wrap, 'c', res.coefficients.c);
     if (res.delta) addChip(wrap, '判别式 Δ', res.delta.exact);
     addChip(wrap, '标准形式', res.standard + ' = 0');
+    if (res.domainRestrictions) addChip(wrap, '定义域', res.domainRestrictions);
     return wrap;
   }
 
@@ -3342,6 +4038,24 @@ canvas{width:100%;height:260px;display:block;border-radius:12px;background:#0b12
     if (res.normalized && res.normalized !== res.input) addChip(meta, '规范化', res.normalized);
     addChip(meta, '三角函数单位', res.angleMode === 'deg' ? '角度制（DEG）' : '弧度制（RAD）');
     if (res.complex) addChip(meta, '结果类型', '复数');
+    card.appendChild(meta);
+    return card;
+  }
+
+  function algebraCard(res) {
+    const system = res.mode === 'system';
+    const warn = res.solutionType === 'none';
+    const card = el('section', 'card sol-card' + (warn ? ' warn' : ''));
+    card.appendChild(el('p', 'sol-title', system ? '方程组解集' : '化简结果'));
+    const big = el('div', 'sol-big');
+    (system ? res.solutionLines : [res.solutionText]).forEach(function (line) {
+      big.appendChild(el('span', 'ln', line));
+    });
+    card.appendChild(big);
+    if (res.note) card.appendChild(el('p', 'sol-sub', res.note));
+    const meta = el('div', 'meta');
+    addChip(meta, '类型', res.typeName);
+    if (res.variables && res.variables.length) addChip(meta, '未知数', res.variables.join('、'));
     card.appendChild(meta);
     return card;
   }
@@ -3413,8 +4127,8 @@ canvas{width:100%;height:260px;display:block;border-radius:12px;background:#0b12
     return fold.details;
   }
 
-  function stepsCard(res) {
-    const fold = makeFold('steps', '解题步骤', false, '共 ' + res.steps.length + ' 步');
+  function stepsCard(res, title) {
+    const fold = makeFold('steps', title || '解题步骤', false, '共 ' + res.steps.length + ' 步');
     res.steps.forEach(s => {
       const box = el('div', 'step');
       box.appendChild(el('p', 'st', s.title));
@@ -3430,9 +4144,11 @@ canvas{width:100%;height:260px;display:block;border-radius:12px;background:#0b12
     const ul = el('ul');
     [
       '方程：等号两边都可以有未知数，例如 2x + 3 = 5x - 9、x² - 5x + 6 = 0、x^3 - 8 = 0',
+      '二元一次方程组：输入两条方程并用分号或换行分隔，例如 x+y=3; x-y=1',
+      '不含等号的未知数表达式会直接化简，例如 (x+y)^2；二元一次方程会整理成 ax + by = c',
       '算式：只算具体数值，可以含复数与函数，例如 2^10、(3+4i)/(1-2i)、sin(30)、nCr(5,2)',
       '绘图：以 plot 开头，只支持一个变量 x，例如 plot sin(x)、plot 1/x',
-      '整式方程里未知数不能出现在分母中，也不能出现在 sin、log 这类函数里',
+      '支持分式方程（会检查分母不为 0）；未知数不能出现在 sin、log 这类函数里',
       '次数最高支持 10 次左右（先用有理根定理降次，再用数值方法求其余根）'
     ].forEach(t => ul.appendChild(el('li', null, t)));
     card.appendChild(ul);
@@ -3464,6 +4180,11 @@ canvas{width:100%;height:260px;display:block;border-radius:12px;background:#0b12
     }
     if (res.mode === 'calc') {
       container.appendChild(calcCard(res));
+      return;
+    }
+    if (res.mode === 'simplify' || res.mode === 'linear-equation' || res.mode === 'system') {
+      container.appendChild(algebraCard(res));
+      container.appendChild(stepsCard(res, '化简步骤'));
       return;
     }
     if (res.mode === 'plot') {
@@ -3579,7 +4300,7 @@ canvas{width:100%;height:260px;display:block;border-radius:12px;background:#0b12
       const res = NS.compute(text);
       lastRes = res;
       UIN.render(resultEl, res);
-      if (res.ok) pushHistory(text.trim().replace(/\s+/g, ' '));
+      if (res.ok) pushHistory(text.trim().replace(/[\r\n]+/g, '; ').replace(/\s+/g, ' '));
       if (window.innerWidth < 760) {
         resultEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
       }
@@ -3587,7 +4308,7 @@ canvas{width:100%;height:260px;display:block;border-radius:12px;background:#0b12
 
     solveBtn.addEventListener('click', doSolve);
     input.addEventListener('keydown', e => {
-      if (e.key === 'Enter') { e.preventDefault(); doSolve(); }
+      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); doSolve(); }
     });
 
     if (angleBtn) {

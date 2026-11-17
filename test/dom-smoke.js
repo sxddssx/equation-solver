@@ -50,7 +50,7 @@ function mkNode(tag) {
 }
 
 // 真实页面里 #historyCard 是 <details>，这里同样预置，保证行为一致
-const registry = { historyCard: mkNode('details') };
+const registry = { historyCard: mkNode('details'), eq: mkNode('textarea') };
 const document = {
   readyState: 'complete',
   body: mkNode('body'),
@@ -108,6 +108,10 @@ function solve(q) {
 function enter(q) {
   registry.eq.value = q;
   fire(registry.eq, 'keydown', { key: 'Enter', preventDefault() {} });
+}
+function enterShift(q) {
+  registry.eq.value = q;
+  fire(registry.eq, 'keydown', { key: 'Enter', shiftKey: true, preventDefault() { throw new Error('Shift+Enter should insert a newline'); } });
 }
 function foldState() {
   try { return JSON.parse(localStorage.getItem('eq-solver-fold-v1')) || {}; } catch (e) { return {}; }
@@ -217,11 +221,21 @@ expect(/与 x 轴的交点/.test(t), '图像说明里没有交点信息：' + t.
 const canvas2 = findCanvas(registry.result)[0];
 expect(canvas2 && canvas2._ctx.__calls.count > 20, '绘图命令没有真正画出曲线');
 
-/* 13. 非法输入应给出友好提示，而不是崩掉 */
+/* 13. 分式方程求解，并继续验证非法输入提示 */
 solve('1/x = 2');
-expect(/算不出来/.test(resultText()), '非法输入没有显示错误卡片');
+expect(/x = 1\/2/.test(resultText()), '分式方程没有得到 x = 1/2：' + resultText().slice(0, 180));
+expect(/定义域/.test(resultText()), '分式方程结果没有显示定义域限制');
 solve('x+y=1');
-expect(/只支持一个未知数/.test(resultText()), '多变量方程的错误提示不对：' + resultText().slice(0, 160));
+expect(/x \+ y = 1/.test(resultText()), '二元一次方程没有整理成标准形式：' + resultText().slice(0, 160));
+solve('x+y=3; x-y=1');
+expect(/x = 2/.test(resultText()) && /y = 1/.test(resultText()), '二元一次方程组没有显示解：' + resultText().slice(0, 180));
+enterShift('x+y=3\nx-y=1');
+fire(registry.solveBtn, 'click');
+expect(/x = 2/.test(resultText()) && /y = 1/.test(resultText()), '换行分隔的方程组没有显示解：' + resultText().slice(0, 180));
+fire(registry.history.children[0], 'click');
+expect(/x = 2/.test(resultText()) && /y = 1/.test(resultText()), '换行方程组的历史记录无法再次求解');
+solve('(x+y)^2');
+expect(/x² \+ 2xy \+ y²/.test(resultText()), '含未知数表达式没有化简：' + resultText().slice(0, 180));
 
 /* 14. 复制按钮不应报错 */
 fire(registry.copyBtn, 'click');

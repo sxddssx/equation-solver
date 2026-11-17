@@ -103,7 +103,7 @@ var EQ_EXPR_CASES = [
 
   /* ---- 自动分发：方程 / 绘图 ---- */
   { q: '2*3', mode: 'calc', val: 6 },
-  { q: 'x^2-4', mode: 'equation' },
+  { q: 'x^2-4', mode: 'simplify' },
   { q: '2x+3=5x-9', mode: 'equation' },
   { q: 'plot x^2-4', mode: 'plot' },
 

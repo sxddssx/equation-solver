@@ -206,6 +206,28 @@
     return { problems: problems, res: res };
   }
 
+  /* ---------------- 符号代数用例 ---------------- */
+  function checkAlgebraCase(S, c) {
+    const problems = [];
+    const res = S.compute(c.q);
+    if (c.err !== undefined) {
+      if (res.ok) problems.push('应当报错，却得到 ' + res.solutionText);
+      else if (res.error.indexOf(c.err) < 0) problems.push('错误提示不含「' + c.err + '」，实际为：' + res.error);
+      return { problems: problems, res: res };
+    }
+    if (!res.ok) { problems.push('处理失败：' + res.error); return { problems: problems, res: res }; }
+    if (res.mode !== c.mode) problems.push('模式应为 ' + c.mode + '，实际是 ' + res.mode);
+    if (c.type && res.solutionType !== c.type) problems.push('解的类型应为 ' + c.type + '，实际是 ' + res.solutionType);
+    if (c.text && res.solutionText !== c.text) problems.push('结果应为「' + c.text + '」，实际为「' + res.solutionText + '」');
+    if (res.mode === 'simplify') {
+      const roundTrip = S.compute(res.solutionText);
+      if (!roundTrip.ok || roundTrip.mode !== 'simplify' || roundTrip.solutionText !== res.solutionText) {
+        problems.push('化简结果不能稳定地重新输入：' + res.solutionText + (roundTrip.error ? '（' + roundTrip.error + '）' : ''));
+      }
+    }
+    return { problems: problems, res: res };
+  }
+
   /* ---------------- 批量执行 ---------------- */
   function runWith(checker, S, cases) {
     const failures = [];
@@ -238,6 +260,7 @@
     S.setAngleMode('deg');
     return r;
   }
+  function runAlgebraCases(S, cases) { return runWith(checkAlgebraCase, S, cases); }
 
   function formatFailures(result) {
     if (!result.failed) return '';
@@ -250,6 +273,7 @@
     checkCase: checkCase, runCases: runCases,
     checkExprCase: checkExprCase, runExprCases: runExprCases,
     checkPlotCase: checkPlotCase, runPlotCases: runPlotCases,
+    checkAlgebraCase: checkAlgebraCase, runAlgebraCases: runAlgebraCases,
     formatFailures: formatFailures, evalPoly: evalPoly, close: close
   };
 });

@@ -70,6 +70,7 @@
     if (res.coefficients.c !== undefined) addChip(wrap, 'c', res.coefficients.c);
     if (res.delta) addChip(wrap, '判别式 Δ', res.delta.exact);
     addChip(wrap, '标准形式', res.standard + ' = 0');
+    if (res.domainRestrictions) addChip(wrap, '定义域', res.domainRestrictions);
     return wrap;
   }
 
@@ -107,6 +108,24 @@
     if (res.normalized && res.normalized !== res.input) addChip(meta, '规范化', res.normalized);
     addChip(meta, '三角函数单位', res.angleMode === 'deg' ? '角度制（DEG）' : '弧度制（RAD）');
     if (res.complex) addChip(meta, '结果类型', '复数');
+    card.appendChild(meta);
+    return card;
+  }
+
+  function algebraCard(res) {
+    const system = res.mode === 'system';
+    const warn = res.solutionType === 'none';
+    const card = el('section', 'card sol-card' + (warn ? ' warn' : ''));
+    card.appendChild(el('p', 'sol-title', system ? '方程组解集' : '化简结果'));
+    const big = el('div', 'sol-big');
+    (system ? res.solutionLines : [res.solutionText]).forEach(function (line) {
+      big.appendChild(el('span', 'ln', line));
+    });
+    card.appendChild(big);
+    if (res.note) card.appendChild(el('p', 'sol-sub', res.note));
+    const meta = el('div', 'meta');
+    addChip(meta, '类型', res.typeName);
+    if (res.variables && res.variables.length) addChip(meta, '未知数', res.variables.join('、'));
     card.appendChild(meta);
     return card;
   }
@@ -178,8 +197,8 @@
     return fold.details;
   }
 
-  function stepsCard(res) {
-    const fold = makeFold('steps', '解题步骤', false, '共 ' + res.steps.length + ' 步');
+  function stepsCard(res, title) {
+    const fold = makeFold('steps', title || '解题步骤', false, '共 ' + res.steps.length + ' 步');
     res.steps.forEach(s => {
       const box = el('div', 'step');
       box.appendChild(el('p', 'st', s.title));
@@ -195,9 +214,11 @@
     const ul = el('ul');
     [
       '方程：等号两边都可以有未知数，例如 2x + 3 = 5x - 9、x² - 5x + 6 = 0、x^3 - 8 = 0',
+      '二元一次方程组：输入两条方程并用分号或换行分隔，例如 x+y=3; x-y=1',
+      '不含等号的未知数表达式会直接化简，例如 (x+y)^2；二元一次方程会整理成 ax + by = c',
       '算式：只算具体数值，可以含复数与函数，例如 2^10、(3+4i)/(1-2i)、sin(30)、nCr(5,2)',
       '绘图：以 plot 开头，只支持一个变量 x，例如 plot sin(x)、plot 1/x',
-      '整式方程里未知数不能出现在分母中，也不能出现在 sin、log 这类函数里',
+      '支持分式方程（会检查分母不为 0）；未知数不能出现在 sin、log 这类函数里',
       '次数最高支持 10 次左右（先用有理根定理降次，再用数值方法求其余根）'
     ].forEach(t => ul.appendChild(el('li', null, t)));
     card.appendChild(ul);
@@ -229,6 +250,11 @@
     }
     if (res.mode === 'calc') {
       container.appendChild(calcCard(res));
+      return;
+    }
+    if (res.mode === 'simplify' || res.mode === 'linear-equation' || res.mode === 'system') {
+      container.appendChild(algebraCard(res));
+      container.appendChild(stepsCard(res, '化简步骤'));
       return;
     }
     if (res.mode === 'plot') {
