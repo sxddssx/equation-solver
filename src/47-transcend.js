@@ -384,5 +384,5 @@
     return result;
   }
 
-  NS.transcend = { solve: solve };
+  NS.transcend = { solve: solve, numeric: solve };
 })(typeof globalThis !== 'undefined' ? (globalThis.__EqSolver = globalThis.__EqSolver || {}) : this);

@@ -53,7 +53,8 @@
     complex: '复数根（实数范围内无解）', identity: '恒等式 · 无穷多解', none: '无解',
     'high-degree': '高次方程的解',
     numeric: '数值解（含函数的方程）', 'numeric-none': '扫描范围内没有实根',
-    'numeric-interval': '一段区间上的解（无穷多）'
+    'numeric-interval': '一段区间上的解（无穷多）',
+    'function-exact': '精确解（反函数）', 'general-solution': '通解（k 为整数）'
   };
 
   function addChip(wrap, k, v) {
@@ -67,10 +68,10 @@
     const wrap = el('div', 'meta');
     addChip(wrap, '类型', res.typeName);
     if (res.mode === 'transcendental') {
-      addChip(wrap, '求解方式', '采样 + 二分法（数值）');
-      addChip(wrap, '扫描范围', res.scanText);
+      addChip(wrap, '求解方式', res.methodText || '采样 + 二分法（数值）');
+      if (res.scanText) addChip(wrap, '扫描范围', res.scanText);
       if (res.domainText) addChip(wrap, '定义域', res.domainText);
-      addChip(wrap, '三角函数单位', res.angleMode === 'deg' ? '角度制（DEG）' : '弧度制（RAD）');
+      if (res.angleMode) addChip(wrap, '三角函数单位', res.angleMode === 'deg' ? '角度制（DEG）' : '弧度制（RAD）');
       addChip(wrap, '移项后', res.standard + ' = 0');
       return wrap;
     }

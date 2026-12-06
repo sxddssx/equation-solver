@@ -72,7 +72,17 @@
         }
       }
       if (!parsed) {
-        /* 含常用函数（sin/log/sqrt/abs 等）或未知数在指数上的方程：走数值求解 */
+        /* 先试符号化：简单反函数方程给精确值，三角方程给通解 */
+        if (NS.symbolicFn) {
+          let symbolic = null;
+          try { symbolic = NS.symbolicFn.solve(raw, settings); } catch (err) { symbolic = null; }
+          if (symbolic && symbolic.ok) {
+            symbolic.mode = 'transcendental';
+            if (symbolic.roots && symbolic.roots.length) rememberAns({ re: symbolic.roots[0].re, im: 0 });
+            return symbolic;
+          }
+        }
+        /* 其余含常用函数（sin/log/sqrt/abs 等）或未知数在指数上的方程：走数值求解 */
         if (NS.transcend) {
           const numeric = NS.transcend.solve(raw, settings);
           if (numeric && numeric.ok) {
@@ -298,7 +308,7 @@
   NS.settings = settings;
   NS.setAngleMode = setAngleMode;
   NS.setFactorialMode = setFactorialMode;
-  NS.version = '2.1.2';
+  NS.version = '2.1.3';
 
   /* Node 环境：导出（浏览器里用全局 __EqSolver） */
   if (typeof module === 'object' && module.exports) {
