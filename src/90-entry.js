@@ -72,11 +72,20 @@
         }
       }
       if (!parsed) {
+        /* 含常用函数（sin/log/sqrt/abs 等）或未知数在指数上的方程：走数值求解 */
+        if (NS.transcend) {
+          const numeric = NS.transcend.solve(raw, settings);
+          if (numeric && numeric.ok) {
+            numeric.mode = 'transcendental';
+            if (numeric.roots && numeric.roots.length) rememberAns({ re: numeric.roots[0].re, im: 0 });
+            return numeric;
+          }
+        }
         if (NS.expr.hasFunctionCall(text)) {
           return {
             ok: false,
-            error: '方程里出现了函数（如 sin、log、sqrt），本工具只求解整式方程；' +
-              '如果只是想算一个具体数值，去掉未知数直接输入算式即可（例如 sin(30)）'
+            error: '这个方程里的函数暂时不支持数值求解；目前只支持 sin、cos、tan、exp、ln、log、log10、sqrt、abs 等常用函数，' +
+              '且未知数只能是 x'
           };
         }
         const unknown = NS.expr.unknownWords(text);
@@ -289,7 +298,7 @@
   NS.settings = settings;
   NS.setAngleMode = setAngleMode;
   NS.setFactorialMode = setFactorialMode;
-  NS.version = '2.1.1';
+  NS.version = '2.1.2';
 
   /* Node 环境：导出（浏览器里用全局 __EqSolver） */
   if (typeof module === 'object' && module.exports) {

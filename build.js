@@ -11,7 +11,7 @@ const root = __dirname;
 const FILES = [
   'src/00-frac.js', 'src/05-complex.js', 'src/10-poly.js', 'src/15-expr.js',
   'src/20-parser.js', 'src/25-rational.js', 'src/27-algebra.js', 'src/30-quadratic.js', 'src/40-solve-core.js',
-  'src/45-polyroots.js', 'src/50-plot-model.js', 'src/90-entry.js',
+  'src/45-polyroots.js', 'src/47-transcend.js', 'src/50-plot-model.js', 'src/90-entry.js',
   'src/ui/app-plot.js', 'src/ui/app-core.js', 'src/ui/app-boot.js'
 ];
 

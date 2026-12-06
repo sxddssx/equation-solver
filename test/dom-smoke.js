@@ -256,6 +256,17 @@ expect(/x = 2/.test(resultText()) && /y = 1/.test(resultText()), '换行方程�
 solve('(x+y)^2');
 expect(/x² \+ 2xy \+ y²/.test(resultText()), '含未知数表达式没有化简：' + resultText().slice(0, 180));
 
+/* 13b. 含函数的方程：数值解卡片 + 图像 */
+solve('sin(x)=0.5');
+t = resultText();
+expect(/数值解/.test(t), '函数方程没有标明是数值解：' + t.slice(0, 180));
+expect(/≈ 30/.test(t) && /≈ 150/.test(t), 'sin(x)=0.5 没有给出 30°/150° 附近的根：' + t.slice(0, 200));
+expect(/扫描/.test(t), '函数方程没有显示扫描范围：' + t.slice(0, 240));
+expect(!/判别式/.test(t) && !/最高次数/.test(t), '函数方程不该显示判别式 / 最高次数');
+expect(/函数图像/.test(t), '函数方程没有生成图像卡片');
+const canvas3 = findCanvas(registry.result)[0];
+expect(canvas3 && canvas3._ctx.__calls.count > 20, '函数方程的图像没有画出来');
+
 /* 14. 复制按钮不应报错 */
 fire(registry.copyBtn, 'click');
 expect(registry.toast && registry.toast._text.length > 0, '点击复制后没有任何反馈');
@@ -275,5 +286,5 @@ if (problems.length) {
   problems.forEach(p => console.log('  ✗ ' + p));
   process.exitCode = 1;
 } else {
-  console.log('界面冒烟测试全部通过 ✓（方程 / 算式 / 绘图 / 角度制 / 折叠区块 / 范围调节 / 错误提示 / 复制 / 历史记录）');
+  console.log('界面冒烟测试全部通过 ✓（方程 / 函数方程 / 算式 / 绘图 / 角度制 / 折叠区块 / 范围调节 / 错误提示 / 复制 / 历史记录）');
 }

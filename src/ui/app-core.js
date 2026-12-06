@@ -51,7 +51,9 @@
   const TYPE_LABEL = {
     linear: '唯一解', 'two-roots': '两个不相等的实数根', double: '两个相等的实数根（二重根）',
     complex: '复数根（实数范围内无解）', identity: '恒等式 · 无穷多解', none: '无解',
-    'high-degree': '高次方程的解'
+    'high-degree': '高次方程的解',
+    numeric: '数值解（含函数的方程）', 'numeric-none': '扫描范围内没有实根',
+    'numeric-interval': '一段区间上的解（无穷多）'
   };
 
   function addChip(wrap, k, v) {
@@ -64,6 +66,14 @@
   function metaChips(res) {
     const wrap = el('div', 'meta');
     addChip(wrap, '类型', res.typeName);
+    if (res.mode === 'transcendental') {
+      addChip(wrap, '求解方式', '采样 + 二分法（数值）');
+      addChip(wrap, '扫描范围', res.scanText);
+      if (res.domainText) addChip(wrap, '定义域', res.domainText);
+      addChip(wrap, '三角函数单位', res.angleMode === 'deg' ? '角度制（DEG）' : '弧度制（RAD）');
+      addChip(wrap, '移项后', res.standard + ' = 0');
+      return wrap;
+    }
     addChip(wrap, '最高次数', res.degree + ' 次');
     if (res.coefficients.a !== undefined) addChip(wrap, 'a', res.coefficients.a);
     if (res.coefficients.b !== undefined) addChip(wrap, 'b', res.coefficients.b);
@@ -76,13 +86,15 @@
 
   /* ---------------- 方程结果 ---------------- */
   function solutionCard(res) {
-    const warn = res.solutionType === 'complex' || res.solutionType === 'none';
+    const warn = res.solutionType === 'complex' || res.solutionType === 'none' || res.solutionType === 'numeric-none';
     const card = el('section', 'card sol-card' + (warn ? ' warn' : ''));
     card.appendChild(el('p', 'sol-title', '解集　·　' + (TYPE_LABEL[res.solutionType] || '')));
     const big = el('div', 'sol-big');
     res.solutionLines.forEach(l => big.appendChild(el('span', 'ln', l)));
     card.appendChild(big);
-    if (res.solutionType === 'complex') {
+    if (res.mode === 'transcendental') {
+      card.appendChild(el('p', 'sol-sub', res.solutionNote || '这是数值解，带 ≈ 的是近似值。'));
+    } else if (res.solutionType === 'complex') {
       card.appendChild(el('p', 'sol-sub', 'i 为虚数单位（i² = -1）；若只在实数范围内讨论，则该方程无解。'));
     } else if (res.solutionType === 'identity') {
       card.appendChild(el('p', 'sol-sub', '化简后两边完全相同，任何实数代入都成立。'));
@@ -236,7 +248,10 @@
     if (!expr) return null;
     let model;
     try {
-      model = NS.plot.build(expr, { useDegree: NS.settings.useDegree, ans: NS.settings.ans });
+      model = NS.plot.build(expr, {
+        useDegree: NS.settings.useDegree, ans: NS.settings.ans,
+        xMin: res.plot.xMin, xMax: res.plot.xMax
+      });
     } catch (err) { model = { ok: false }; }
     if (!model.ok) return null;
     let meta;
