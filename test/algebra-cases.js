@@ -24,7 +24,7 @@ var EQ_ALGEBRA_CASES = [
   { q: 'x+y=1; x+z=2', err: '恰好两个未知数' },
   { q: 'foo(x)', err: '未知的名称：foo' },
   { q: 'x+y=1', mode: 'linear-equation', text: 'x + y = 1' },
-  { q: 'x/2+y/3=1; x-y=1', mode: 'system', type: 'unique', text: 'x = 8/5，y = 3/5' },
+  { q: 'x/2+y/3=1; x-y=1', mode: 'system', type: 'unique', text: 'x = 8/5 = 1.6，y = 3/5 = 0.6' },
   { q: '0x+y=2; x=3', mode: 'system', type: 'unique', text: 'x = 3，y = 2' },
   { q: 'x+y=x+y; x-y=x-y', mode: 'system', type: 'infinite', text: 'x、y 均可取任意实数' },
   { q: 'x+y=x+y+1; x-y=0', mode: 'system', type: 'none', text: '无解' },

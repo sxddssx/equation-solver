@@ -108,7 +108,7 @@ function main() {
   const emit = function (res, label) {
     if (!res.ok) { console.log('无法计算：' + res.error); bad++; return; }
     if (short && res.mode !== 'plot') {
-      console.log(res.mode === 'calc' ? res.valueText : res.solutionText);
+      console.log(res.solutionText);
       return;
     }
     if (res.mode === 'plot') {
@@ -116,7 +116,7 @@ function main() {
       return;
     }
     if (res.mode === 'calc') {
-      console.log('= ' + res.valueText + (res.exactText ? '   （= ' + res.exactText + '）' : ''));
+      console.log(res.solutionText);
       if (res.complex) console.log('（结果为复数，i 为虚数单位）');
       return;
     }

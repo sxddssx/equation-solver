@@ -10,6 +10,35 @@
     return s === '-0' ? '0' : s;
   }
 
+  /** 给标注文字垫一层半透明底，压在曲线上也能看清（坐标轴区域留白不多） */
+  function labelBox(ctx, text, x, y, align, baseline, color) {
+    const font = '10.5px Consolas, monospace';
+    let w;
+    try {
+      const m = ctx.measureText && ctx.measureText(text);
+      w = m && isFinite(m.width) ? m.width : 0;
+    } catch (e) { w = 0; }
+    if (!w || !isFinite(w)) w = text.length * 6.6;   // 拿不到 measureText 时按字宽估算
+    const h = 15;
+    const left = align === 'right' ? x - w : (align === 'center' ? x - w / 2 : x);
+    const top = baseline === 'bottom' ? y - h : (baseline === 'middle' ? y - h / 2 : y);
+    ctx.save();
+    ctx.fillStyle = 'rgba(8,14,24,.86)';
+    ctx.strokeStyle = 'rgba(255,255,255,.12)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(left - 4, top - 1, w + 8, h + 2, 5);
+    else ctx.rect(left - 4, top - 1, w + 8, h + 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+    ctx.font = font;
+    ctx.fillStyle = color;
+    ctx.textAlign = align;
+    ctx.textBaseline = baseline;
+    ctx.fillText(text, x, y);
+  }
+
   /**
    * @param {HTMLCanvasElement} canvas
    * @param {object} model NS.plot.build() 的结果
@@ -74,6 +103,26 @@
       ctx.restore();
     }
 
+    /* 二次函数的对称轴（虚线）与坐标标注 */
+    if (typeof model.axis === 'number' && isFinite(model.axis) &&
+        model.axis > model.xMin && model.axis < model.xMax) {
+      const X = Math.round(px(model.axis)) + .5;
+      ctx.save();
+      ctx.setLineDash([6, 4]);
+      ctx.strokeStyle = 'rgba(167,148,255,.62)';
+      ctx.beginPath(); ctx.moveTo(X, padT); ctx.lineTo(X, h - padB); ctx.stroke();
+      ctx.restore();
+      if (model.axisText) {
+        /* 标签放在离顶点较远的那一端，避免和顶点标注、曲线挤在一起 */
+        const vertexY = model.vertex && isFinite(model.vertex.y) ? py(model.vertex.y) : null;
+        const atTop = vertexY === null || vertexY > padT + plotH * 0.5;
+        const right = X > padL + plotW * 0.5;
+        labelBox(ctx, '对称轴 ' + model.axisText, X + (right ? -6 : 6),
+          atTop ? padT + 18 : h - padB - 12,
+          right ? 'right' : 'left', atTop ? 'top' : 'bottom', '#c6b8ff');
+      }
+    }
+
     /* 曲线：裁剪在绘图区内，极值不会画到坐标轴文字上 */
     if (hasCurve) {
       ctx.save();
@@ -94,13 +143,22 @@
       ctx.restore();
     }
 
-    /* 顶点 */
+    /* 顶点：点 + 坐标标注 */
     if (model.vertex && isFinite(model.vertex.x) && isFinite(model.vertex.y)) {
       const vx = px(model.vertex.x), vy = py(model.vertex.y);
-      ctx.fillStyle = '#c3b2ff';
-      ctx.beginPath(); ctx.arc(vx, vy, 3.6, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = '#9d8cf0'; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
-      ctx.fillText('顶点', vx + 7, vy - 5);
+      const inside = vx >= padL && vx <= w - padR && vy >= padT && vy <= h - padB;
+      if (inside) {
+        ctx.fillStyle = '#c3b2ff';
+        ctx.beginPath(); ctx.arc(vx, vy, 4, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = 'rgba(195,178,255,.55)';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath(); ctx.arc(vx, vy, 7.5, 0, Math.PI * 2); ctx.stroke();
+        const label = '顶点 ' + (model.vertexText || ('(' + niceNum(model.vertex.x) + ', ' + niceNum(model.vertex.y) + ')'));
+        const rightOf = vx <= padL + plotW * 0.5;        // 点在左半边就把文字写右边，反之写左边
+        const fitsBelow = vy + 24 <= h - padB - 2;       // 下方放得下就写在下面，否则写到点的上方
+        labelBox(ctx, label, vx + (rightOf ? 12 : -12), fitsBelow ? vy + 12 : vy - 12,
+          rightOf ? 'left' : 'right', fitsBelow ? 'top' : 'bottom', '#c8b8ff');
+      }
     }
 
     /* 与 x 轴的交点 */

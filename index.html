@@ -2,6 +2,28 @@
 <!--
   数学计算器（方程 · 算式 · 绘图）—— 单文件离线版
   由 build.js 自动生成，请勿直接修改本文件；改源码后重新运行 node build.js
+
+  MIT License
+
+  Copyright (c) 2026 SXDDSSX
+
+  Permission is hereby granted, free of charge, to any person obtaining a copy
+  of this software and associated documentation files (the "Software"), to deal
+  in the Software without restriction, including without limitation the rights
+  to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+  copies of the Software, and to permit persons to whom the Software is
+  furnished to do so, subject to the following conditions:
+
+  The above copyright notice and this permission notice shall be included in all
+  copies or substantial portions of the Software.
+
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+  SOFTWARE.
 -->
 <!-- SPDX-License-Identifier: MIT -->
 <html lang="zh-CN">
@@ -1829,8 +1851,8 @@ canvas{width:100%;height:260px;display:block;border-radius:12px;background:#0b12
       const x = dx.div(det), y = dy.div(det);
       res.solutionType = 'unique';
       res.values = {};
-      res.values[u] = F.fmtFrac(x); res.values[v] = F.fmtFrac(y);
-      res.solutionLines = [u + ' = ' + F.fmtFrac(x), v + ' = ' + F.fmtFrac(y)];
+      res.values[u] = F.fmtFracBoth(x); res.values[v] = F.fmtFracBoth(y);
+      res.solutionLines = [u + ' = ' + F.fmtFracBoth(x), v + ' = ' + F.fmtFracBoth(y)];
       step(res, '消元求解', [
         '设原式整理为 a' + u + ' + b' + v + ' = c，d' + u + ' + e' + v + ' = f。',
         'a = ' + a + '，b = ' + b + '，c = ' + c + '；d = ' + d + '，e = ' + e + '，f = ' + f,
@@ -2105,9 +2127,11 @@ canvas{width:100%;height:260px;display:block;border-radius:12px;background:#0b12
     const lines = [];
     res.roots.forEach(function (r, i) {
       const mult = r.mult > 1 ? '（' + (r.mult === 2 ? '二重根' : r.mult + ' 重根') + '）' : '';
+      /* 有理根用 display（「1/2 = 0.5」这种分数加小数），数值根只有小数 */
+      const shown = r.numeric ? r.exact : (r.display || r.exact);
       const label = res.roots.length > 1
-        ? v + NS.polyroots.subscript(i + 1) + (r.numeric ? ' ≈ ' : ' = ') + r.exact + mult
-        : v + (r.numeric ? ' ≈ ' : ' = ') + r.exact + mult;
+        ? v + NS.polyroots.subscript(i + 1) + (r.numeric ? ' ≈ ' : ' = ') + shown + mult
+        : v + (r.numeric ? ' ≈ ' : ' = ') + shown + mult;
       r.expr = label;
       lines.push(label);
     });
@@ -2322,7 +2346,7 @@ canvas{width:100%;height:260px;display:block;border-radius:12px;background:#0b12
         stepper.push('解方程', lines);
       }
       const root = makeRealRoot(x);
-      root.expr = v + ' = ' + F.fmtFrac(x);
+      root.expr = v + ' = ' + F.fmtFracBoth(x);
       res.roots = [root];
       res.hasRealRoots = true;
       res.solutionLines = [v + ' = ' + F.fmtFracBoth(x)];
@@ -2367,7 +2391,7 @@ canvas{width:100%;height:260px;display:block;border-radius:12px;background:#0b12
         '原方程可写成完全平方：' + squaredForm(a, x, v)
       ]);
       const root = makeRealRoot(x);
-      root.expr = v + ' = ' + F.fmtFrac(x) + '（二重根）';
+      root.expr = v + ' = ' + F.fmtFracBoth(x) + '（二重根）';
       res.roots = [root];
       res.hasRealRoots = true;
       res.solutionLines = [v + ' = ' + F.fmtFracBoth(x) + '（二重根）'];
@@ -2396,8 +2420,8 @@ canvas{width:100%;height:260px;display:block;border-radius:12px;background:#0b12
           '也可以直接因式分解：' + factoredForm(a, lo, hi, v)
         ]);
         const r1 = makeRealRoot(lo), r2 = makeRealRoot(hi);
-        r1.expr = v + '₁ = ' + F.fmtFrac(lo);
-        r2.expr = v + '₂ = ' + F.fmtFrac(hi);
+        r1.expr = v + '₁ = ' + F.fmtFracBoth(lo);
+        r2.expr = v + '₂ = ' + F.fmtFracBoth(hi);
         res.roots = [r1, r2];
         res.solutionLines = [v + '₁ = ' + F.fmtFracBoth(lo), v + '₂ = ' + F.fmtFracBoth(hi)];
       } else {
@@ -2739,7 +2763,7 @@ canvas{width:100%;height:260px;display:block;border-radius:12px;background:#0b12
     if (exactGroups.length) {
       tryLines.push('试根命中：' + exactGroups.map(function (g) {
         const mult = g.mult > 1 ? '（' + g.mult + ' 重）' : '';
-        return v + ' = ' + F.fmtFrac(g.root) + mult;
+        return v + ' = ' + F.fmtFracBoth(g.root) + mult;
       }).join('、') + '。');
     } else if (restDeg >= 2) {
       tryLines.push('把上面这些候选逐个代入，都不是根 —— 剩下的因式没有有理根。');
@@ -2812,7 +2836,7 @@ canvas{width:100%;height:260px;display:block;border-radius:12px;background:#0b12
         'a = ' + F.fmtFrac(rest[2]) + '，b = ' + F.fmtFrac(rest[1]) + '，c = ' + F.fmtFrac(rest[0]),
         'Δ = b² - 4ac = ' + F.fmtFracBoth(q.delta)];
       if (q.kind === 'double') {
-        lines.push('Δ = 0，二次因式是完全平方，得到一个二重根：' + v + ' = ' + F.fmtFrac(q.roots[0].exact));
+        lines.push('Δ = 0，二次因式是完全平方，得到一个二重根：' + v + ' = ' + q.roots[0].display);
         q.roots[0].mult = 2;
       } else if (q.kind === 'complex') {
         lines.push('Δ < 0，在实数范围内没有解，复数范围内有两个共轭虚根。');
@@ -2869,9 +2893,11 @@ canvas{width:100%;height:260px;display:block;border-radius:12px;background:#0b12
     const solutionLines = [];
     roots.forEach(function (r, i) {
       const mult = r.mult > 1 ? '（' + (r.mult === 2 ? '二重根' : r.mult + ' 重根') + '）' : '';
+      /* 有理根显示「1/2 = 0.5」，数值根保留 ≈ 小数 */
+      const shown = r.numeric ? r.exact : (r.display || r.exact);
       const label = roots.length > 1
-        ? v + subscript(i + 1) + (r.numeric ? ' ≈ ' : ' = ') + r.exact + mult
-        : v + (r.numeric ? ' ≈ ' : ' = ') + r.exact + mult;
+        ? v + subscript(i + 1) + (r.numeric ? ' ≈ ' : ' = ') + shown + mult
+        : v + (r.numeric ? ' ≈ ' : ' = ') + shown + mult;
       r.expr = label;
       solutionLines.push(label);
     });
@@ -3005,6 +3031,19 @@ canvas{width:100%;height:260px;display:block;border-radius:12px;background:#0b12
       ys.push(f(x));
     }
     return { xs: xs, ys: ys };
+  }
+
+  /** 精确求值：系数与自变量都是 Frac（用于顶点的精确坐标） */
+  function evalPolyFrac(p, x) {
+    let acc = new Frac(0);
+    for (let k = p.length - 1; k >= 0; k--) acc = acc.mul(x).add(p[k]);
+    return acc;
+  }
+
+  /** 坐标的文字：整数直接写，否则用最简分数（这些坐标一定是精确有理数） */
+  function fmtCoord(f) {
+    f = new Frac(f);
+    return f.d === 1n ? f.n.toString() : f.n + '/' + f.d;
   }
 
   /* ---------------- 求根 ---------------- */
@@ -3357,14 +3396,21 @@ canvas{width:100%;height:260px;display:block;border-radius:12px;background:#0b12
       roots = scanRoots(f, xMin, xMax, Math.max(600, N), maxAbs).map(snapZero);
     }
 
-    /* 顶点（二次函数） */
-    let vertex = null;
+    /* 顶点与对称轴（二次函数）：顶点横坐标 x = -b/(2a) 所在的那条竖线就是对称轴 */
+    let vertex = null, axis = null, vertexText = '', axisText = '';
     if (poly && poly.degree === 2) {
       const a = poly.numbers[2], b = poly.numbers[1];
       if (a !== 0) {
         const vx = -b / (2 * a);
         const vy = f(vx);
         if (vy !== null) vertex = { x: vx, y: vy };
+        /* 浮点会把 1/3 这类坐标写成 0.333333，这里再用精确分数算一遍用于显示 */
+        const ax = poly.coeffs[2], bx = poly.coeffs[1];
+        const exactX = bx.neg().div(ax.mul(new Frac(2n)));
+        const exactY = evalPolyFrac(poly.coeffs, exactX);
+        axis = exactX.toNumber();
+        axisText = 'x = ' + fmtCoord(exactX);
+        vertexText = '(' + fmtCoord(exactX) + ', ' + fmtCoord(exactY) + ')';
       }
     }
 
@@ -3374,6 +3420,9 @@ canvas{width:100%;height:260px;display:block;border-radius:12px;background:#0b12
     if (kind === 'reciprocal' || kind === 'reciprocal-shifted') {
       const where = kind === 'reciprocal' ? 'x = 0' : 'x = ' + F.numToStr(type.pole, 4);
       noteParts.push('在 ' + where + ' 附近有竖直渐近线，曲线在那里断开。');
+    }
+    if (vertexText) {
+      noteParts.push('对称轴 ' + axisText + '，顶点 ' + vertexText + '。');
     }
     if (roots.length) {
       noteParts.push('与 x 轴的交点：' + roots.map(function (r) { return 'x = ' + F.numToStr(r, 5); }).join('，') + '。');
@@ -3392,6 +3441,9 @@ canvas{width:100%;height:260px;display:block;border-radius:12px;background:#0b12
       segments: segments,
       roots: roots,
       vertex: vertex,
+      vertexText: vertexText,
+      axis: axis,
+      axisText: axisText,
       pole: pole,
       xTicks: ticks(xMin, xMax, 7),
       yTicks: ticks(yMin, yMax, 5),
@@ -3437,6 +3489,13 @@ canvas{width:100%;height:260px;display:block;border-radius:12px;background:#0b12
       for (let r = 0; r < H; r++) if (grid[r][c] === ' ' || grid[r][c] === '-') grid[r][c] = ':';
     }
 
+    /* 二次函数的对称轴（用 '.' 示意） */
+    if (typeof model.axis === 'number' && isFinite(model.axis) &&
+        model.axis > model.xMin && model.axis < model.xMax) {
+      const c = toCol(model.axis);
+      for (let r = 0; r < H; r++) if (grid[r][c] === ' ' || grid[r][c] === '-') grid[r][c] = '.';
+    }
+
     model.segments.forEach(function (seg) {
       seg.forEach(function (pt) {
         const r = toRow(pt.y);
@@ -3450,6 +3509,12 @@ canvas{width:100%;height:260px;display:block;border-radius:12px;background:#0b12
       const c = toCol(root);
       if (r >= 0) grid[r][c] = 'o';
     });
+
+    /* 顶点（写在最后，避免被曲线和交点盖掉） */
+    if (model.vertex && isFinite(model.vertex.x) && isFinite(model.vertex.y)) {
+      const r = toRow(model.vertex.y);
+      if (r >= 0) grid[r][toCol(model.vertex.x)] = 'V';
+    }
 
     grid[axisRow][W - 1] = 'x';
     grid[0][axisCol] = 'y';
@@ -3627,9 +3692,17 @@ canvas{width:100%;height:260px;display:block;border-radius:12px;background:#0b12
     const complex = !NS.C.isReal(value);
     const valueText = F.fmtComplex(value, 12);
     let exactText = '';
+    let fractionIsApprox = false;
+    let solutionText = valueText;
     if (!complex) {
-      const frac = F.bestFrac(value.re, 100000);
-      if (frac && (frac.d !== 1n)) exactText = F.fmtFrac(frac);
+      /* 分母上限收紧到 2000：避免 deg(1) 这类值被逼近成 5473695/95534 的怪分数 */
+      const frac = F.bestFrac(value.re, 2000);
+      if (frac && (frac.d !== 1n)) {
+        exactText = F.fmtFrac(frac);
+        /* 统一成「分数 = 小数」：能写成有限小数用 =，否则用 ≈ */
+        fractionIsApprox = F.exactDecimal(frac) === null;
+        solutionText = exactText + (fractionIsApprox ? ' ≈ ' : ' = ') + valueText;
+      }
     }
     const res = {
       ok: true,
@@ -3638,8 +3711,9 @@ canvas{width:100%;height:260px;display:block;border-radius:12px;background:#0b12
       normalized: NS.expr.normalize(raw),
       value: { re: value.re, im: value.im },
       valueText: valueText,
-      solutionText: valueText,
+      solutionText: solutionText,
       exactText: exactText,
+      fractionIsApprox: fractionIsApprox,
       complex: complex,
       angleMode: settings.useDegree ? 'deg' : 'rad'
     };
@@ -3734,7 +3808,7 @@ canvas{width:100%;height:260px;display:block;border-radius:12px;background:#0b12
   function formatCalcReport(res) {
     const out = ['算式：' + res.input];
     if (res.normalized !== res.input) out.push('规范化：' + res.normalized);
-    out.push('结果：' + res.valueText + (res.exactText ? '（= ' + res.exactText + '）' : ''));
+    out.push('结果：' + res.solutionText);
     if (res.complex) out.push('说明：结果是复数（i 为虚数单位，i² = -1）。');
     out.push('三角函数单位：' + (res.angleMode === 'deg' ? '角度制' : '弧度制'));
     return out.join('\n');
@@ -3770,7 +3844,7 @@ canvas{width:100%;height:260px;display:block;border-radius:12px;background:#0b12
   NS.settings = settings;
   NS.setAngleMode = setAngleMode;
   NS.setFactorialMode = setFactorialMode;
-  NS.version = '2.0.0';
+  NS.version = '2.1.1';
 
   /* Node 环境：导出（浏览器里用全局 __EqSolver） */
   if (typeof module === 'object' && module.exports) {
@@ -3810,6 +3884,35 @@ canvas{width:100%;height:260px;display:block;border-radius:12px;background:#0b12
   function niceNum(v, digits) {
     const s = F.numToStr(v, digits || 4);
     return s === '-0' ? '0' : s;
+  }
+
+  /** 给标注文字垫一层半透明底，压在曲线上也能看清（坐标轴区域留白不多） */
+  function labelBox(ctx, text, x, y, align, baseline, color) {
+    const font = '10.5px Consolas, monospace';
+    let w;
+    try {
+      const m = ctx.measureText && ctx.measureText(text);
+      w = m && isFinite(m.width) ? m.width : 0;
+    } catch (e) { w = 0; }
+    if (!w || !isFinite(w)) w = text.length * 6.6;   // 拿不到 measureText 时按字宽估算
+    const h = 15;
+    const left = align === 'right' ? x - w : (align === 'center' ? x - w / 2 : x);
+    const top = baseline === 'bottom' ? y - h : (baseline === 'middle' ? y - h / 2 : y);
+    ctx.save();
+    ctx.fillStyle = 'rgba(8,14,24,.86)';
+    ctx.strokeStyle = 'rgba(255,255,255,.12)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(left - 4, top - 1, w + 8, h + 2, 5);
+    else ctx.rect(left - 4, top - 1, w + 8, h + 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+    ctx.font = font;
+    ctx.fillStyle = color;
+    ctx.textAlign = align;
+    ctx.textBaseline = baseline;
+    ctx.fillText(text, x, y);
   }
 
   /**
@@ -3876,6 +3979,26 @@ canvas{width:100%;height:260px;display:block;border-radius:12px;background:#0b12
       ctx.restore();
     }
 
+    /* 二次函数的对称轴（虚线）与坐标标注 */
+    if (typeof model.axis === 'number' && isFinite(model.axis) &&
+        model.axis > model.xMin && model.axis < model.xMax) {
+      const X = Math.round(px(model.axis)) + .5;
+      ctx.save();
+      ctx.setLineDash([6, 4]);
+      ctx.strokeStyle = 'rgba(167,148,255,.62)';
+      ctx.beginPath(); ctx.moveTo(X, padT); ctx.lineTo(X, h - padB); ctx.stroke();
+      ctx.restore();
+      if (model.axisText) {
+        /* 标签放在离顶点较远的那一端，避免和顶点标注、曲线挤在一起 */
+        const vertexY = model.vertex && isFinite(model.vertex.y) ? py(model.vertex.y) : null;
+        const atTop = vertexY === null || vertexY > padT + plotH * 0.5;
+        const right = X > padL + plotW * 0.5;
+        labelBox(ctx, '对称轴 ' + model.axisText, X + (right ? -6 : 6),
+          atTop ? padT + 18 : h - padB - 12,
+          right ? 'right' : 'left', atTop ? 'top' : 'bottom', '#c6b8ff');
+      }
+    }
+
     /* 曲线：裁剪在绘图区内，极值不会画到坐标轴文字上 */
     if (hasCurve) {
       ctx.save();
@@ -3896,13 +4019,22 @@ canvas{width:100%;height:260px;display:block;border-radius:12px;background:#0b12
       ctx.restore();
     }
 
-    /* 顶点 */
+    /* 顶点：点 + 坐标标注 */
     if (model.vertex && isFinite(model.vertex.x) && isFinite(model.vertex.y)) {
       const vx = px(model.vertex.x), vy = py(model.vertex.y);
-      ctx.fillStyle = '#c3b2ff';
-      ctx.beginPath(); ctx.arc(vx, vy, 3.6, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = '#9d8cf0'; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
-      ctx.fillText('顶点', vx + 7, vy - 5);
+      const inside = vx >= padL && vx <= w - padR && vy >= padT && vy <= h - padB;
+      if (inside) {
+        ctx.fillStyle = '#c3b2ff';
+        ctx.beginPath(); ctx.arc(vx, vy, 4, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = 'rgba(195,178,255,.55)';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath(); ctx.arc(vx, vy, 7.5, 0, Math.PI * 2); ctx.stroke();
+        const label = '顶点 ' + (model.vertexText || ('(' + niceNum(model.vertex.x) + ', ' + niceNum(model.vertex.y) + ')'));
+        const rightOf = vx <= padL + plotW * 0.5;        // 点在左半边就把文字写右边，反之写左边
+        const fitsBelow = vy + 24 <= h - padB - 2;       // 下方放得下就写在下面，否则写到点的上方
+        labelBox(ctx, label, vx + (rightOf ? 12 : -12), fitsBelow ? vy + 12 : vy - 12,
+          rightOf ? 'left' : 'right', fitsBelow ? 'top' : 'bottom', '#c8b8ff');
+      }
     }
 
     /* 与 x 轴的交点 */
@@ -4030,9 +4162,11 @@ canvas{width:100%;height:260px;display:block;border-radius:12px;background:#0b12
     const card = el('section', 'card calc-card');
     card.appendChild(el('p', 'sol-title', '计算结果'));
     const big = el('div', 'sol-big');
-    big.appendChild(el('span', 'ln', '= ' + res.valueText));
+    big.appendChild(el('span', 'ln', res.exactText ? res.solutionText : '= ' + res.valueText));
     card.appendChild(big);
-    if (res.exactText) card.appendChild(el('p', 'sol-sub', '同一个数的分数写法：' + res.exactText));
+    if (res.exactText && res.fractionIsApprox) {
+      card.appendChild(el('p', 'sol-sub', '分数是精确值，小数是四舍五入后的近似值。'));
+    }
     if (res.complex) card.appendChild(el('p', 'sol-sub', '结果是复数：i 为虚数单位（i² = -1），实部与虚部分别显示。'));
     const meta = el('div', 'meta');
     if (res.normalized && res.normalized !== res.input) addChip(meta, '规范化', res.normalized);
@@ -4069,7 +4203,9 @@ canvas{width:100%;height:260px;display:block;border-radius:12px;background:#0b12
   function plotCard(model, opts) {
     opts = opts || {};
     const key = opts.key || 'plot';
-    const metaText = opts.meta || (model.kindLabel + (model.roots.length ? ' · 与 x 轴有 ' + model.roots.length + ' 个交点' : ''));
+    const metaText = opts.meta || (model.kindLabel +
+      (model.kind === 'quadratic' && model.vertexText ? ' · 顶点 ' + model.vertexText : '') +
+      (model.roots.length ? ' · 与 x 轴有 ' + model.roots.length + ' 个交点' : ''));
     const fold = makeFold(key, '函数图像', opts.open === true, metaText);
 
     const wrap = el('div', 'plot-wrap');
@@ -4165,9 +4301,13 @@ canvas{width:100%;height:260px;display:block;border-radius:12px;background:#0b12
       model = NS.plot.build(expr, { useDegree: NS.settings.useDegree, ans: NS.settings.ans });
     } catch (err) { model = { ok: false }; }
     if (!model.ok) return null;
-    const meta = res.plot.kind === 'line'
-      ? '直线与 x 轴的交点就是方程的根'
-      : (res.plot.realRoots && res.plot.realRoots.length ? '曲线与 x 轴的交点就是方程的根' : '曲线与 x 轴没有交点');
+    let meta;
+    if (res.plot.kind === 'line') {
+      meta = '直线与 x 轴的交点就是方程的根';
+    } else {
+      meta = (res.plot.realRoots && res.plot.realRoots.length ? '曲线与 x 轴的交点就是方程的根' : '曲线与 x 轴没有交点');
+      if (model.vertexText) meta = '顶点 ' + model.vertexText + '，' + meta;
+    }
     return plotCard(model, { key: 'plot', meta: meta });
   }
 

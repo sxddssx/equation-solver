@@ -239,8 +239,8 @@
       const x = dx.div(det), y = dy.div(det);
       res.solutionType = 'unique';
       res.values = {};
-      res.values[u] = F.fmtFrac(x); res.values[v] = F.fmtFrac(y);
-      res.solutionLines = [u + ' = ' + F.fmtFrac(x), v + ' = ' + F.fmtFrac(y)];
+      res.values[u] = F.fmtFracBoth(x); res.values[v] = F.fmtFracBoth(y);
+      res.solutionLines = [u + ' = ' + F.fmtFracBoth(x), v + ' = ' + F.fmtFracBoth(y)];
       step(res, '消元求解', [
         '设原式整理为 a' + u + ' + b' + v + ' = c，d' + u + ' + e' + v + ' = f。',
         'a = ' + a + '，b = ' + b + '，c = ' + c + '；d = ' + d + '，e = ' + e + '，f = ' + f,

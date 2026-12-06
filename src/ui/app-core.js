@@ -100,9 +100,11 @@
     const card = el('section', 'card calc-card');
     card.appendChild(el('p', 'sol-title', '计算结果'));
     const big = el('div', 'sol-big');
-    big.appendChild(el('span', 'ln', '= ' + res.valueText));
+    big.appendChild(el('span', 'ln', res.exactText ? res.solutionText : '= ' + res.valueText));
     card.appendChild(big);
-    if (res.exactText) card.appendChild(el('p', 'sol-sub', '同一个数的分数写法：' + res.exactText));
+    if (res.exactText && res.fractionIsApprox) {
+      card.appendChild(el('p', 'sol-sub', '分数是精确值，小数是四舍五入后的近似值。'));
+    }
     if (res.complex) card.appendChild(el('p', 'sol-sub', '结果是复数：i 为虚数单位（i² = -1），实部与虚部分别显示。'));
     const meta = el('div', 'meta');
     if (res.normalized && res.normalized !== res.input) addChip(meta, '规范化', res.normalized);
@@ -139,7 +141,9 @@
   function plotCard(model, opts) {
     opts = opts || {};
     const key = opts.key || 'plot';
-    const metaText = opts.meta || (model.kindLabel + (model.roots.length ? ' · 与 x 轴有 ' + model.roots.length + ' 个交点' : ''));
+    const metaText = opts.meta || (model.kindLabel +
+      (model.kind === 'quadratic' && model.vertexText ? ' · 顶点 ' + model.vertexText : '') +
+      (model.roots.length ? ' · 与 x 轴有 ' + model.roots.length + ' 个交点' : ''));
     const fold = makeFold(key, '函数图像', opts.open === true, metaText);
 
     const wrap = el('div', 'plot-wrap');
@@ -235,9 +239,13 @@
       model = NS.plot.build(expr, { useDegree: NS.settings.useDegree, ans: NS.settings.ans });
     } catch (err) { model = { ok: false }; }
     if (!model.ok) return null;
-    const meta = res.plot.kind === 'line'
-      ? '直线与 x 轴的交点就是方程的根'
-      : (res.plot.realRoots && res.plot.realRoots.length ? '曲线与 x 轴的交点就是方程的根' : '曲线与 x 轴没有交点');
+    let meta;
+    if (res.plot.kind === 'line') {
+      meta = '直线与 x 轴的交点就是方程的根';
+    } else {
+      meta = (res.plot.realRoots && res.plot.realRoots.length ? '曲线与 x 轴的交点就是方程的根' : '曲线与 x 轴没有交点');
+      if (model.vertexText) meta = '顶点 ' + model.vertexText + '，' + meta;
+    }
     return plotCard(model, { key: 'plot', meta: meta });
   }
 

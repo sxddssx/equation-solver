@@ -42,6 +42,10 @@
 
     if (res.solutionType !== c.type) problems.push('解的类型应为 ' + c.type + '，实际是 ' + res.solutionType);
 
+    if (c.solutionText && res.solutionText !== c.solutionText) {
+      problems.push('解集文字应为「' + c.solutionText + '」，实际为「' + res.solutionText + '」');
+    }
+
     if (c.reIm) {
       /* 数值根：按实部/虚部分别比对（不比对文字，免得被格式化细节卡住） */
       if (res.roots.length !== c.reIm.length) {
@@ -145,6 +149,9 @@
     if (c.exact !== undefined && res.exactText !== c.exact) {
       problems.push('分数形式应为 ' + JSON.stringify(c.exact) + '，实际为 ' + JSON.stringify(res.exactText));
     }
+    if (c.text !== undefined && res.solutionText !== c.text) {
+      problems.push('结果文字应为「' + c.text + '」，实际为「' + res.solutionText + '」');
+    }
     if (c.notExact === true && res.exactText) problems.push('不应给出分数形式，实际给了 ' + res.exactText);
     return { problems: problems, res: res };
   }
@@ -197,6 +204,22 @@
       else if (!close(m.vertex.x, c.vertex[0], 1e-6) || !close(m.vertex.y, c.vertex[1], 1e-6)) {
         problems.push('顶点应为 (' + c.vertex.join(', ') + ')，实际为 (' + m.vertex.x + ', ' + m.vertex.y + ')');
       }
+    }
+    if (c.axis !== undefined) {
+      if (c.axis === null) {
+        if (typeof m.axis === 'number') problems.push('不应有对称轴，实际在 x = ' + m.axis);
+      } else if (typeof m.axis !== 'number' || !close(m.axis, c.axis, 1e-6)) {
+        problems.push('对称轴应在 x = ' + c.axis + '，实际为 ' + m.axis);
+      }
+    }
+    if (c.vertexText && m.vertexText !== c.vertexText) {
+      problems.push('顶点坐标文字应为「' + c.vertexText + '」，实际为「' + m.vertexText + '」');
+    }
+    if (c.axisText && m.axisText !== c.axisText) {
+      problems.push('对称轴文字应为「' + c.axisText + '」，实际为「' + m.axisText + '」');
+    }
+    if (c.noteContains && String(m.note || '').indexOf(c.noteContains) < 0) {
+      problems.push('图像说明里应当出现「' + c.noteContains + '」，实际是「' + m.note + '」');
     }
     if (c.maxYAbs !== undefined) {
       if (Math.max(Math.abs(m.yMin), Math.abs(m.yMax)) > c.maxYAbs) {

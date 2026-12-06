@@ -16,11 +16,14 @@ const code = m[1];
 
 /* ---------------- 最小 DOM 桩 ---------------- */
 function ctxStub() {
-  const calls = { count: 0 };
+  const calls = { count: 0, texts: [] };
   return new Proxy({}, {
     get(t, k) {
       if (k === '__calls') return calls;
-      if (!(k in t)) t[k] = function () { calls.count++; };
+      if (!(k in t)) t[k] = function () {
+        calls.count++;
+        if (k === 'fillText' && arguments[0] !== undefined) calls.texts.push(String(arguments[0]));
+      };
       return t[k];
     },
     set(t, k, v) { t[k] = v; return true; }
@@ -200,6 +203,13 @@ expect(/计算结果/.test(t), '算式模式没有显示「计算结果」卡片
 expect(/= 14/.test(t), '算式 2+3*4 没有得到 14：' + t.slice(0, 120));
 expect(findDetails(registry.result).length === 0, '算式结果不应该有折叠区块');
 
+/* 10b. 有理数结果：分数在前、小数在后 */
+solve('1/3+1/6');
+expect(/1\/2 = 0\.5/.test(resultText()), '算式 1/3+1/6 应显示「1/2 = 0.5」：' + resultText().slice(0, 140));
+expect(!/同一个数的分数写法/.test(resultText()), '统一格式后不应再出现「同一个数的分数写法」');
+solve('2/3');
+expect(/2\/3 ≈ 0\.666666/.test(resultText()), '算式 2/3 应显示「2/3 ≈ 小数」：' + resultText().slice(0, 140));
+
 /* 11. 角度制 / 弧度制切换：sin(pi/2) 在弧度制下是 1 */
 solve('sin(pi/2)');
 expect(/= 0\.02/.test(resultText()), '角度制下 sin(pi/2) 应该约等于 0.0274：' + resultText().slice(0, 120));
@@ -218,12 +228,21 @@ const plotFolds = findDetails(registry.result);
 expect(plotFolds.length === 1 && plotFolds[0].open === true, '绘图命令的图像卡片应当只有一个并且默认展开');
 expect(/二次函数/.test(t), '图像卡片没有显示函数类型：' + t.slice(0, 160));
 expect(/与 x 轴的交点/.test(t), '图像说明里没有交点信息：' + t.slice(0, 200));
+expect(/对称轴/.test(t) && /顶点/.test(t), '二次函数图像没有显示对称轴与顶点坐标：' + t.slice(0, 200));
 const canvas2 = findCanvas(registry.result)[0];
 expect(canvas2 && canvas2._ctx.__calls.count > 20, '绘图命令没有真正画出曲线');
+const drawn2 = canvas2 ? canvas2._ctx.__calls.texts.join(' | ') : '';
+expect(/对称轴 x = 0/.test(drawn2), '画布上没有写出对称轴：' + drawn2);
+expect(/顶点 \(0, -4\)/.test(drawn2), '画布上没有写出顶点坐标：' + drawn2);
+
+/* 12b. 一次函数不该出现对称轴 / 顶点 */
+solve('plot 2x+3');
+expect(/一次函数/.test(resultText()), '一次函数图像类型不对：' + resultText().slice(0, 120));
+expect(!/对称轴/.test(resultText()), '一次函数不应显示对称轴：' + resultText().slice(0, 200));
 
 /* 13. 分式方程求解，并继续验证非法输入提示 */
 solve('1/x = 2');
-expect(/x = 1\/2/.test(resultText()), '分式方程没有得到 x = 1/2：' + resultText().slice(0, 180));
+expect(/x = 1\/2 = 0\.5/.test(resultText()), '分式方程没有得到「x = 1/2 = 0.5」：' + resultText().slice(0, 180));
 expect(/定义域/.test(resultText()), '分式方程结果没有显示定义域限制');
 solve('x+y=1');
 expect(/x \+ y = 1/.test(resultText()), '二元一次方程没有整理成标准形式：' + resultText().slice(0, 160));

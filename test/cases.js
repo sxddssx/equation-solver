@@ -6,7 +6,7 @@
  */
 var EQ_TEST_CASES = [
   /* ---- 一元一次 ---- */
-  { q: '2x+3=0', type: 'linear', roots: ['-3/2'], approx: [-1.5] },
+  { q: '2x+3=0', type: 'linear', roots: ['-3/2'], approx: [-1.5], solutionText: 'x = -3/2 = -1.5' },
   { q: '3x-6=0', type: 'linear', roots: ['2'], approx: [2] },
   { q: '3(x-2)=x+4', type: 'linear', roots: ['5'], approx: [5], contains: ['展开括号、整理两边'] },
   { q: '2(x+3)=4x-1', type: 'linear', roots: ['7/2'], approx: [3.5], contains: ['展开括号、整理两边'] },
@@ -44,7 +44,8 @@ var EQ_TEST_CASES = [
   { q: '(x+1)(x-2)=0', type: 'two-roots', roots: ['-1', '2'], approx: [-1, 2] },
   { q: '(x+1)^2=9', type: 'two-roots', roots: ['-4', '2'], approx: [-4, 2] },
   { q: 'x^2-3x=0', type: 'two-roots', roots: ['0', '3'], approx: [0, 3] },
-  { q: '4x²-9=0', type: 'two-roots', roots: ['-3/2', '3/2'], approx: [-1.5, 1.5] },
+  { q: '4x²-9=0', type: 'two-roots', roots: ['-3/2', '3/2'], approx: [-1.5, 1.5],
+    solutionText: 'x₁ = -3/2 = -1.5，x₂ = 3/2 = 1.5' },
   { q: 'x²+5x+6=0', type: 'two-roots', roots: ['-3', '-2'], approx: [-3, -2] },
   { q: '2x^2=x^2+4', type: 'two-roots', roots: ['-2', '2'], approx: [-2, 2] },
   { q: 'x^2/2=8', type: 'two-roots', roots: ['-4', '4'], approx: [-4, 4] },
@@ -96,7 +97,7 @@ var EQ_TEST_CASES = [
   { q: 'x^4-1=0', type: 'high-degree', roots: ['-1', '1', 'i', '-i'], contains: ['因式分解'] },
   { q: 'x^3-6x^2+11x-6=0', type: 'high-degree', roots: ['1', '2', '3'], contains: ['试根命中'] },
   { q: '2x^3-3x^2-8x+12=0', type: 'high-degree', roots: ['-2', '3/2', '2'],
-    contains: ['1/2', '3/2'] },
+    contains: ['1/2', '3/2'], solutionText: 'x₁ = -2，x₂ = 3/2 = 1.5，x₃ = 2' },
   { q: '3x^3-12x=0', type: 'high-degree', roots: ['-2', '0', '2'], contains: ['常数项为 0'] },
   { q: 'x^4-5x^2+4=0', type: 'high-degree', roots: ['-2', '-1', '1', '2'] },
   { q: 'x^3+1=0', type: 'high-degree', roots: ['-1', '(1/2) + (√3/2)i', '(1/2) - (√3/2)i'] },
@@ -118,7 +119,8 @@ var EQ_TEST_CASES = [
       [0.877438833123, 0.74486176662], [0.877438833123, -0.74486176662]] },
 
   /* ---- 分式方程：交叉相乘 + 定义域过滤 ---- */
-  { q: '1/x=2', type: 'linear', roots: ['1/2'], approx: [0.5], contains: ['交叉相乘', '定义域限制'] },
+  { q: '1/x=2', type: 'linear', roots: ['1/2'], approx: [0.5], contains: ['交叉相乘', '定义域限制'],
+    solutionText: 'x = 1/2 = 0.5' },
   { q: '1/(x-1)=1', type: 'linear', roots: ['2'], approx: [2], contains: ['x - 1 ≠ 0'] },
   { q: '(x^2-1)/(x-1)=0', type: 'linear', roots: ['-1'], approx: [-1], contains: ['增根', '舍去'] },
   { q: '(x-1.000000001)/(x-1)=0', type: 'linear', roots: ['1000000001/1000000000'], approx: [1.000000001] },

@@ -279,7 +279,7 @@
     if (exactGroups.length) {
       tryLines.push('试根命中：' + exactGroups.map(function (g) {
         const mult = g.mult > 1 ? '（' + g.mult + ' 重）' : '';
-        return v + ' = ' + F.fmtFrac(g.root) + mult;
+        return v + ' = ' + F.fmtFracBoth(g.root) + mult;
       }).join('、') + '。');
     } else if (restDeg >= 2) {
       tryLines.push('把上面这些候选逐个代入，都不是根 —— 剩下的因式没有有理根。');
@@ -352,7 +352,7 @@
         'a = ' + F.fmtFrac(rest[2]) + '，b = ' + F.fmtFrac(rest[1]) + '，c = ' + F.fmtFrac(rest[0]),
         'Δ = b² - 4ac = ' + F.fmtFracBoth(q.delta)];
       if (q.kind === 'double') {
-        lines.push('Δ = 0，二次因式是完全平方，得到一个二重根：' + v + ' = ' + F.fmtFrac(q.roots[0].exact));
+        lines.push('Δ = 0，二次因式是完全平方，得到一个二重根：' + v + ' = ' + q.roots[0].display);
         q.roots[0].mult = 2;
       } else if (q.kind === 'complex') {
         lines.push('Δ < 0，在实数范围内没有解，复数范围内有两个共轭虚根。');
@@ -409,9 +409,11 @@
     const solutionLines = [];
     roots.forEach(function (r, i) {
       const mult = r.mult > 1 ? '（' + (r.mult === 2 ? '二重根' : r.mult + ' 重根') + '）' : '';
+      /* 有理根显示「1/2 = 0.5」，数值根保留 ≈ 小数 */
+      const shown = r.numeric ? r.exact : (r.display || r.exact);
       const label = roots.length > 1
-        ? v + subscript(i + 1) + (r.numeric ? ' ≈ ' : ' = ') + r.exact + mult
-        : v + (r.numeric ? ' ≈ ' : ' = ') + r.exact + mult;
+        ? v + subscript(i + 1) + (r.numeric ? ' ≈ ' : ' = ') + shown + mult
+        : v + (r.numeric ? ' ≈ ' : ' = ') + shown + mult;
       r.expr = label;
       solutionLines.push(label);
     });

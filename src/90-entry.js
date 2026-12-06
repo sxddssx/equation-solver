@@ -137,9 +137,17 @@
     const complex = !NS.C.isReal(value);
     const valueText = F.fmtComplex(value, 12);
     let exactText = '';
+    let fractionIsApprox = false;
+    let solutionText = valueText;
     if (!complex) {
-      const frac = F.bestFrac(value.re, 100000);
-      if (frac && (frac.d !== 1n)) exactText = F.fmtFrac(frac);
+      /* 分母上限收紧到 2000：避免 deg(1) 这类值被逼近成 5473695/95534 的怪分数 */
+      const frac = F.bestFrac(value.re, 2000);
+      if (frac && (frac.d !== 1n)) {
+        exactText = F.fmtFrac(frac);
+        /* 统一成「分数 = 小数」：能写成有限小数用 =，否则用 ≈ */
+        fractionIsApprox = F.exactDecimal(frac) === null;
+        solutionText = exactText + (fractionIsApprox ? ' ≈ ' : ' = ') + valueText;
+      }
     }
     const res = {
       ok: true,
@@ -148,8 +156,9 @@
       normalized: NS.expr.normalize(raw),
       value: { re: value.re, im: value.im },
       valueText: valueText,
-      solutionText: valueText,
+      solutionText: solutionText,
       exactText: exactText,
+      fractionIsApprox: fractionIsApprox,
       complex: complex,
       angleMode: settings.useDegree ? 'deg' : 'rad'
     };
@@ -244,7 +253,7 @@
   function formatCalcReport(res) {
     const out = ['算式：' + res.input];
     if (res.normalized !== res.input) out.push('规范化：' + res.normalized);
-    out.push('结果：' + res.valueText + (res.exactText ? '（= ' + res.exactText + '）' : ''));
+    out.push('结果：' + res.solutionText);
     if (res.complex) out.push('说明：结果是复数（i 为虚数单位，i² = -1）。');
     out.push('三角函数单位：' + (res.angleMode === 'deg' ? '角度制' : '弧度制'));
     return out.join('\n');
@@ -280,7 +289,7 @@
   NS.settings = settings;
   NS.setAngleMode = setAngleMode;
   NS.setFactorialMode = setFactorialMode;
-  NS.version = '2.0.0';
+  NS.version = '2.1.1';
 
   /* Node 环境：导出（浏览器里用全局 __EqSolver） */
   if (typeof module === 'object' && module.exports) {

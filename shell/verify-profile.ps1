@@ -71,8 +71,8 @@ $oHelp = (eqsolve --help | Out-String)
 Check ($oHelp.Contains($sYongFa)) 'eqsolve --help reaches the CLI'
 
 # 6) friendly error + exit code
-$oErr = (eqsolve -s '1/x = 2' | Out-String)
-Check ($oErr.Contains($sFenMu)) 'invalid equation shows the friendly error'
+$oErr = (eqsolve -s '2/x' | Out-String)
+Check ($oErr.Contains($sFenMu)) 'invalid input shows the friendly error'
 Check ($LASTEXITCODE -eq 1) ('exit code is 1 for a failed equation (got ' + $LASTEXITCODE + ')')
 
 # 7) the function must restore the session encoding

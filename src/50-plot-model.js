@@ -83,6 +83,19 @@
     return { xs: xs, ys: ys };
   }
 
+  /** 精确求值：系数与自变量都是 Frac（用于顶点的精确坐标） */
+  function evalPolyFrac(p, x) {
+    let acc = new Frac(0);
+    for (let k = p.length - 1; k >= 0; k--) acc = acc.mul(x).add(p[k]);
+    return acc;
+  }
+
+  /** 坐标的文字：整数直接写，否则用最简分数（这些坐标一定是精确有理数） */
+  function fmtCoord(f) {
+    f = new Frac(f);
+    return f.d === 1n ? f.n.toString() : f.n + '/' + f.d;
+  }
+
   /* ---------------- 求根 ---------------- */
   function dedupeRoots(list) {
     const out = [];
@@ -433,14 +446,21 @@
       roots = scanRoots(f, xMin, xMax, Math.max(600, N), maxAbs).map(snapZero);
     }
 
-    /* 顶点（二次函数） */
-    let vertex = null;
+    /* 顶点与对称轴（二次函数）：顶点横坐标 x = -b/(2a) 所在的那条竖线就是对称轴 */
+    let vertex = null, axis = null, vertexText = '', axisText = '';
     if (poly && poly.degree === 2) {
       const a = poly.numbers[2], b = poly.numbers[1];
       if (a !== 0) {
         const vx = -b / (2 * a);
         const vy = f(vx);
         if (vy !== null) vertex = { x: vx, y: vy };
+        /* 浮点会把 1/3 这类坐标写成 0.333333，这里再用精确分数算一遍用于显示 */
+        const ax = poly.coeffs[2], bx = poly.coeffs[1];
+        const exactX = bx.neg().div(ax.mul(new Frac(2n)));
+        const exactY = evalPolyFrac(poly.coeffs, exactX);
+        axis = exactX.toNumber();
+        axisText = 'x = ' + fmtCoord(exactX);
+        vertexText = '(' + fmtCoord(exactX) + ', ' + fmtCoord(exactY) + ')';
       }
     }
 
@@ -450,6 +470,9 @@
     if (kind === 'reciprocal' || kind === 'reciprocal-shifted') {
       const where = kind === 'reciprocal' ? 'x = 0' : 'x = ' + F.numToStr(type.pole, 4);
       noteParts.push('在 ' + where + ' 附近有竖直渐近线，曲线在那里断开。');
+    }
+    if (vertexText) {
+      noteParts.push('对称轴 ' + axisText + '，顶点 ' + vertexText + '。');
     }
     if (roots.length) {
       noteParts.push('与 x 轴的交点：' + roots.map(function (r) { return 'x = ' + F.numToStr(r, 5); }).join('，') + '。');
@@ -468,6 +491,9 @@
       segments: segments,
       roots: roots,
       vertex: vertex,
+      vertexText: vertexText,
+      axis: axis,
+      axisText: axisText,
       pole: pole,
       xTicks: ticks(xMin, xMax, 7),
       yTicks: ticks(yMin, yMax, 5),
@@ -513,6 +539,13 @@
       for (let r = 0; r < H; r++) if (grid[r][c] === ' ' || grid[r][c] === '-') grid[r][c] = ':';
     }
 
+    /* 二次函数的对称轴（用 '.' 示意） */
+    if (typeof model.axis === 'number' && isFinite(model.axis) &&
+        model.axis > model.xMin && model.axis < model.xMax) {
+      const c = toCol(model.axis);
+      for (let r = 0; r < H; r++) if (grid[r][c] === ' ' || grid[r][c] === '-') grid[r][c] = '.';
+    }
+
     model.segments.forEach(function (seg) {
       seg.forEach(function (pt) {
         const r = toRow(pt.y);
@@ -526,6 +559,12 @@
       const c = toCol(root);
       if (r >= 0) grid[r][c] = 'o';
     });
+
+    /* 顶点（写在最后，避免被曲线和交点盖掉） */
+    if (model.vertex && isFinite(model.vertex.x) && isFinite(model.vertex.y)) {
+      const r = toRow(model.vertex.y);
+      if (r >= 0) grid[r][toCol(model.vertex.x)] = 'V';
+    }
 
     grid[axisRow][W - 1] = 'x';
     grid[0][axisCol] = 'y';

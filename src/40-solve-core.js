@@ -120,9 +120,11 @@
     const lines = [];
     res.roots.forEach(function (r, i) {
       const mult = r.mult > 1 ? '（' + (r.mult === 2 ? '二重根' : r.mult + ' 重根') + '）' : '';
+      /* 有理根用 display（「1/2 = 0.5」这种分数加小数），数值根只有小数 */
+      const shown = r.numeric ? r.exact : (r.display || r.exact);
       const label = res.roots.length > 1
-        ? v + NS.polyroots.subscript(i + 1) + (r.numeric ? ' ≈ ' : ' = ') + r.exact + mult
-        : v + (r.numeric ? ' ≈ ' : ' = ') + r.exact + mult;
+        ? v + NS.polyroots.subscript(i + 1) + (r.numeric ? ' ≈ ' : ' = ') + shown + mult
+        : v + (r.numeric ? ' ≈ ' : ' = ') + shown + mult;
       r.expr = label;
       lines.push(label);
     });
@@ -337,7 +339,7 @@
         stepper.push('解方程', lines);
       }
       const root = makeRealRoot(x);
-      root.expr = v + ' = ' + F.fmtFrac(x);
+      root.expr = v + ' = ' + F.fmtFracBoth(x);
       res.roots = [root];
       res.hasRealRoots = true;
       res.solutionLines = [v + ' = ' + F.fmtFracBoth(x)];
@@ -382,7 +384,7 @@
         '原方程可写成完全平方：' + squaredForm(a, x, v)
       ]);
       const root = makeRealRoot(x);
-      root.expr = v + ' = ' + F.fmtFrac(x) + '（二重根）';
+      root.expr = v + ' = ' + F.fmtFracBoth(x) + '（二重根）';
       res.roots = [root];
       res.hasRealRoots = true;
       res.solutionLines = [v + ' = ' + F.fmtFracBoth(x) + '（二重根）'];
@@ -411,8 +413,8 @@
           '也可以直接因式分解：' + factoredForm(a, lo, hi, v)
         ]);
         const r1 = makeRealRoot(lo), r2 = makeRealRoot(hi);
-        r1.expr = v + '₁ = ' + F.fmtFrac(lo);
-        r2.expr = v + '₂ = ' + F.fmtFrac(hi);
+        r1.expr = v + '₁ = ' + F.fmtFracBoth(lo);
+        r2.expr = v + '₂ = ' + F.fmtFracBoth(hi);
         res.roots = [r1, r2];
         res.solutionLines = [v + '₁ = ' + F.fmtFracBoth(lo), v + '₂ = ' + F.fmtFracBoth(hi)];
       } else {

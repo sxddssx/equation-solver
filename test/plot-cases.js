@@ -7,6 +7,9 @@
  * noRoots   期望完全没有交点
  * segments  期望的曲线段数（极点两侧会断开）
  * vertex    期望的顶点 [x, y]（二次函数）
+ * axis      期望的对称轴 x 位置（null 表示不该有；二次函数 = 顶点横坐标）
+ * vertexText / axisText  期望的坐标文字（精确分数写法）
+ * noteContains  期望出现在图像说明里的文字
  * xRange    期望 x 范围落在这个区间内
  * yIncludesZero 期望 y 范围包含 0（能看见 x 轴）
  * maxYAbs   期望 y 范围的上界不超过这个值（用来检查极点附近的爆炸值被裁掉了）
@@ -15,10 +18,16 @@
  */
 var EQ_PLOT_CASES = [
   /* ---- 多项式 ---- */
-  { q: '2x+3', kind: 'linear', roots: [-1.5], yIncludesZero: true, segments: 1 },
-  { q: 'x^2-4', kind: 'quadratic', roots: [-2, 2], vertex: [0, -4], yIncludesZero: true, segments: 1 },
-  { q: 'x^2+2x+10', kind: 'quadratic', noRoots: true, vertex: [-1, 9], segments: 1 },
-  { q: 'x^3-3x', kind: 'polynomial', roots: [-Math.sqrt(3), 0, Math.sqrt(3)], yIncludesZero: true, segments: 1 },
+  { q: '2x+3', kind: 'linear', roots: [-1.5], yIncludesZero: true, segments: 1, axis: null },
+  { q: 'x^2-4', kind: 'quadratic', roots: [-2, 2], vertex: [0, -4], axis: 0, vertexText: '(0, -4)',
+    axisText: 'x = 0', noteContains: '对称轴', yIncludesZero: true, segments: 1 },
+  { q: '2x^2-8x+5', kind: 'quadratic', vertex: [2, -3], axis: 2, vertexText: '(2, -3)', axisText: 'x = 2',
+    noteContains: '顶点 (2, -3)', segments: 1 },
+  { q: 'x^2+x+1', kind: 'quadratic', noRoots: true, vertex: [-0.5, 0.75], axis: -0.5,
+    vertexText: '(-1/2, 3/4)', axisText: 'x = -1/2', segments: 1 },
+  { q: '-x^2+2x-3', kind: 'quadratic', noRoots: true, vertex: [1, -2], axis: 1, segments: 1 },
+  { q: 'x^2+2x+10', kind: 'quadratic', noRoots: true, vertex: [-1, 9], axis: -1, segments: 1 },
+  { q: 'x^3-3x', kind: 'polynomial', roots: [-Math.sqrt(3), 0, Math.sqrt(3)], axis: null, yIncludesZero: true, segments: 1 },
   { q: 'y=2x+1', kind: 'linear', roots: [-0.5] },
   { q: '5', kind: 'constant' },
 
