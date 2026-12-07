@@ -116,21 +116,21 @@
     const raw = String(text == null ? '' : text).trim();
     if (!raw) throw new Error_('请输入需要化简的表达式或方程');
     if (raw.length > 4000) throw new Error_('表达式太长（最多 4000 个字符）');
-    // 阻止把常数名、函数名和拼错的长单词逐字母当作变量。
-    const calls = raw.match(/[A-Za-z_][A-Za-z0-9_]*\s*\(/g) || [];
+    const normalized = NS.parser.normalizeInput(raw).replace(/\*\*/g, '^');
+    // 先展开科学计数法，再检查名称；否则 1e3 里的 e 会被误当成常数名。
+    const calls = normalized.match(/[A-Za-z_][A-Za-z0-9_]*\s*\(/g) || [];
     calls.forEach(function (call) {
       const name = call.replace(/\s*\($/, '').toLowerCase();
       if (name.length > 1 && !NS.expr.FUNCTIONS[name]) throw new Error_('未知的名称：' + name);
     });
-    if (NS.expr.hasFunctionCall(raw)) throw new Error_('符号化简暂不支持函数，只支持有理数系数的整式');
-    const words = raw.match(/[a-zA-Z]+/g) || [];
+    if (NS.expr.hasFunctionCall(normalized)) throw new Error_('符号化简暂不支持函数，只支持有理数系数的整式');
+    const words = normalized.match(/[a-zA-Z]+/g) || [];
     words.forEach(function (w) {
       const name = w.toLowerCase();
       if (NS.expr.CONSTANTS[name] || name === 'ans' || NS.expr.FUNCTIONS[name]) {
         throw new Error_('符号化简只支持单字母未知数和有理数系数；不支持名称：' + w);
       }
     });
-    const normalized = NS.parser.normalizeInput(raw).replace(/\*\*/g, '^');
     const parser = new Parser(NS.parser.tokenize(normalized));
     const left = parser.parseExpr();
     let right = null;

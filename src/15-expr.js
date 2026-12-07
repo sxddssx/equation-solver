@@ -216,9 +216,9 @@
 
   /** Γ(x)（Lanczos 近似，双精度） */
   function gammaReal(x) {
+    if (x <= 0 && Number.isInteger(x)) return NaN;   // 非正整数：极点
     if (x < 0.5) {
       const s = Math.sin(Math.PI * x);
-      if (s === 0) return NaN;                 // 非正整数：极点
       return Math.PI / (s * gammaReal(1 - x));
     }
     const y = x - 1;
@@ -308,8 +308,11 @@
           return C.div(C.log(z), fromReal(Math.LN10));
         }
         const base = args[0], value = args[1];
-        const lb = C.modulus(base) === 0 ? null : C.log(base);
-        if (!lb || C.modulus(lb) === 0) throw new Error_('log 的底数必须大于 0 且不等于 1');
+        if (!C.isReal(base, 1e-12) || base.re <= 0 || Math.abs(base.re - 1) < 1e-12) {
+          throw new Error_('log 的底数必须是大于 0 且不等于 1 的实数');
+        }
+        const lb = C.log(base);
+        if (C.modulus(lb) === 0) throw new Error_('log 的底数必须大于 0 且不等于 1');
         if (C.modulus(value) === 0) throw new Error_('log 的真数必须大于 0');
         return C.div(C.log(value), lb);
       }

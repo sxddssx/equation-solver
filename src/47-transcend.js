@@ -25,6 +25,7 @@
   const MAX_ROOTS = 24;          /* 防止周期函数把结果刷爆 */
   const RESIDUAL_TOL = 1e-6;     /* 认为「确实是根」的残差上限 */
   const TANGENT_TOL = 1e-7;      /* 切点根细化后的残差上限 */
+  const ENDPOINT_TOL = 1e-12;    /* 端点值要足够接近 0，并且邻近点确实在离开 0 */
 
   function functionWords(text) {
     const out = [];
@@ -36,13 +37,7 @@
   }
 
   function splitEquation(text) {
-    const norm = NS.parser.normalizeInput(text).trim();
-    if (!norm || /[;；\r\n]/.test(norm)) return null;
-    const parts = norm.split('=');
-    if (parts.length !== 2) return null;
-    const left = parts[0].trim(), right = parts[1].trim();
-    if (!left || !right) return null;
-    return { norm: norm, left: left, right: right };
+    return NS.parser.splitEquationText(text);
   }
 
   function makeEvaluator(ast, opts) {
@@ -63,21 +58,31 @@
     for (let i = 0; i <= n; i++) out.push(a + (b - a) * i / n);
   }
 
-  function samplePoints(kind, useDegree) {
+  function samplePoints(kind, useDegree, rhsValue) {
     const pts = [];
     if (kind.trig) {
       /* 角度制一个完整周期是 360°，弧度制是 2π；取两个周期，常见根都在里面 */
       const half = useDegree ? 360 : 2 * Math.PI;
       linspace(-half, half, 3600, pts);
     } else {
-      linspace(-50, 50, 3000, pts);
+      /* 右边常数越大，线性/低次方程的根可能越远；按右端尺度扩展窗口 */
+      const radius = (typeof rhsValue === 'number' && isFinite(rhsValue))
+        ? Math.max(50, Math.min(1e9, 2 * Math.abs(rhsValue)))
+        : 50;
+      linspace(-radius, radius, 3000, pts);
     }
     if (kind.log) {
-      /* 对数方程的解可能很大（log10(x)=4 → 10000），在正数范围按对数加密 */
+      /* 对数方程的解可能很大（log10(x)=13 → 1e13），在正数范围按对数加密 */
       const n = 2400;
-      for (let i = 0; i <= n; i++) pts.push(Math.pow(10, -6 + 12 * i / n));
+      for (let i = 0; i <= n; i++) pts.push(Math.pow(10, -6 + 18 * i / n));
     }
-    if (kind.sqrt) linspace(0, 1000, 1200, pts);
+    if (kind.sqrt) {
+      /* sqrt(x)=c 的根是 c²；精确解失败时也至少扫到 c² 附近 */
+      const maxX = (typeof rhsValue === 'number' && isFinite(rhsValue))
+        ? Math.max(1000, Math.min(1e12, rhsValue * rhsValue * 1.1))
+        : 1000;
+      linspace(0, maxX, 1200, pts);
+    }
     pts.sort(function (a, b) { return a - b; });
     const out = [];
     for (let i = 0; i < pts.length; i++) {
@@ -137,16 +142,22 @@
       const x = pts[i], v = vals[i];
       if (v === null) { prevX = null; prevF = null; continue; }
       if (v === 0) zeroAtSample.push(x);
-      if (prevF !== null && prevF * v < 0) {
+      if (prevF !== null && ((prevF < 0 && v > 0) || (prevF > 0 && v < 0))) {
         const r = bisect(f, prevX, x, prevF);
         if (r !== null) roots.push(r);
       }
       prevX = x; prevF = v;
     }
 
-    /* 端点刚好落在根上（例如 sin(x)=0 在窗口边界处），没有变号也补进来 */
-    if (vals.length && vals[0] !== null && Math.abs(vals[0]) <= TANGENT_TOL) roots.push(pts[0]);
-    if (vals.length && vals[vals.length - 1] !== null && Math.abs(vals[vals.length - 1]) <= TANGENT_TOL) roots.push(pts[pts.length - 1]);
+    /* 端点刚好落在根上（例如 sin(x)=0 在窗口边界处），且邻近点必须确实在离开 0 */
+    const endpointRoot = function (idx, nearIdx) {
+      const v = vals[idx], nv = vals[nearIdx];
+      if (v === null || nv === null || Math.abs(v) > ENDPOINT_TOL) return false;
+      return Math.abs(nv - v) > 1e-9 * Math.max(1, Math.abs(v), Math.abs(nv));
+    };
+    if (vals.length && endpointRoot(0, 1)) roots.push(pts[0]);
+    const last = vals.length - 1;
+    if (vals.length && endpointRoot(last, last - 1)) roots.push(pts[last]);
 
     zeroAtSample.forEach(function (x) { roots.push(x); });
 
@@ -157,6 +168,9 @@
       const fa = vals[i - 1], fb = vals[i], fc = vals[i + 1];
       if (fa === null || fb === null || fc === null) continue;
       if (Math.abs(fb) > 0.02 || Math.abs(fb) > Math.abs(fa) || Math.abs(fb) > Math.abs(fc)) continue;
+      /* 常数型的微小残差（如 sin(x)=sin(x)+1e-8）三个点几乎一样平，不能当切点 */
+      const variation = Math.max(Math.abs(fa - fb), Math.abs(fc - fb));
+      if (variation <= 1e-8 * Math.max(1, Math.abs(fb))) continue;
       const r = refineTouch(f, a, b);
       if (r !== null) roots.push(r);
     }
@@ -182,11 +196,19 @@
     return String(n).split('').map(function (c) { return SUB[+c]; }).join('');
   }
 
-  function scanDescription(kind, useDegree) {
+  function scanDescription(kind, useDegree, rhsValue) {
     if (kind.trig) return useDegree ? '[-360°, 360°]' : '[-2π, 2π]';
-    if (kind.log) return 'x > 0（在 (0, 10⁶] 上按对数加密采样）';
-    if (kind.sqrt) return 'x ≥ 0（扫描 [0, 1000]）';
-    return '[-50, 50]';
+    if (kind.log) return 'x > 0（在 (0, 10¹²] 上按对数加密采样）';
+    if (kind.sqrt) {
+      const maxX = (typeof rhsValue === 'number' && isFinite(rhsValue))
+        ? Math.max(1000, Math.min(1e12, rhsValue * rhsValue * 1.1))
+        : 1000;
+      return 'x ≥ 0（扫描 [0, ' + F.numToStr(maxX, 4) + ']）';
+    }
+    const radius = (typeof rhsValue === 'number' && isFinite(rhsValue))
+      ? Math.max(50, Math.min(1e9, 2 * Math.abs(rhsValue)))
+      : 50;
+    return '[' + F.numToStr(-radius, 4) + ', ' + F.numToStr(radius, 4) + ']';
   }
 
   function domainDescription(kind) {
@@ -196,8 +218,16 @@
     return parts.join('；');
   }
 
-  function displayResidual(residual) {
-    return residual.replace(/\)\s*-\s*\(/g, ' - ').replace(/^\(/, '').replace(/\)$/, '');
+  /** 右边不含 x 时求它的实数值，用于决定扫描窗口大小 */
+  function constantOf(text, opts) {
+    try {
+      const ast = E.parse(text, { factBindsPower: !!opts.factBindsPower });
+      if (E.variableNames(ast).length) return null;
+      const z = E.evaluateAst(ast, { vars: {}, useDegree: !!opts.useDegree, ans: null });
+      if (!C.isFiniteC(z) || !C.isReal(z, 1e-12)) return null;
+      const v = Number(z.re);
+      return isFinite(v) ? v : null;
+    } catch (err) { return null; }
   }
 
   /**
@@ -214,7 +244,9 @@
       if (!ALLOWED[words[i]]) return null;          /* 只接常用函数 */
     }
     const hasFn = words.length > 0;
-    if (!hasFn && !VAR_EXP.test(split.norm)) return null;   /* 纯整式方程不抢 */
+    /* 纯整式交给原求解器；但 pi/e 这类常数和 x 在指数上的情况需要数值兜底 */
+    const hasConstant = /(^|[^A-Za-z_])(pi|tau|phi|e|ans|i)(?![A-Za-z0-9_])/i.test(split.norm);
+    if (!hasFn && !VAR_EXP.test(split.norm) && !hasConstant) return null;
 
     const residual = '(' + split.left + ') - (' + split.right + ')';
     let ast;
@@ -230,21 +262,25 @@
       sqrt: /\bsqrt\s*\(/i.test(split.norm)
     };
 
+    const rhsValue = constantOf(split.right, opts);
     const f = makeEvaluator(ast, opts);
-    const pts = samplePoints(kind, !!opts.useDegree);
+    const pts = samplePoints(kind, !!opts.useDegree, rhsValue);
     const vals = pts.map(f);
 
     const valid = vals.filter(function (v) { return v !== null; });
-    const scanText = scanDescription(kind, !!opts.useDegree);
+    const scanText = scanDescription(kind, !!opts.useDegree, rhsValue);
     const domainText = domainDescription(kind);
     const useDegree = !!opts.useDegree;
-    const shown = displayResidual(residual);
-    const standard = shown;
+    const standard = NS.parser.standardOf(split.left, split.right);
     let roots = [], truncated = false, identity = false, allUndefined = false, region = null;
 
     if (!valid.length) allUndefined = true;
-    else if (valid.every(function (v) { return Math.abs(v) < 1e-9; })) identity = true;
     else {
+      const maxAbs = valid.reduce(function (m, v) { return Math.max(m, Math.abs(v)); }, 0);
+      const identityTol = 1e-14 * Math.max(1, maxAbs);
+      if (valid.every(function (v) { return Math.abs(v) <= identityTol; })) identity = true;
+    }
+    if (!allUndefined && !identity) {
       const found = findRoots(f, pts, vals);
       roots = found.roots;
       truncated = found.truncated;

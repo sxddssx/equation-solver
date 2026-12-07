@@ -288,11 +288,24 @@ canvas{width:100%;height:260px;display:block;border-radius:12px;background:#0b12
   Frac.prototype.toString = function () { return this.d === 1n ? this.n.toString() : this.n + '/' + this.d; };
   Frac.prototype.valueOf = function () { return this.toNumber(); };
 
-  /** 解析十进制字符串："3"、"-2.5"、".5"（也可接受分子/分母形式 "3/4"） */
+  /** 解析十进制字符串："3"、"-2.5"、".5"、"1.2e-3"（也可接受分子/分母形式 "3/4"） */
   Frac.parse = function (s) {
     s = String(s).trim();
     const slash = /^([+-]?\d+)\/(\d+)$/.exec(s);
     if (slash) return new Frac(BigInt(slash[1]), BigInt(slash[2]));
+    const sci = /^([+-]?)(\d*)(?:\.(\d*))?[eE]([+-]?\d+)$/.exec(s);
+    if (sci) {
+      const intPart = sci[2] || '0';
+      const fracPart = sci[3] || '';
+      if (!intPart && !fracPart) throw new EquationError('无法识别的数字：' + s);
+      const exp = Number(sci[4]);
+      if (!Number.isSafeInteger(exp) || Math.abs(exp) > 10000) {
+        throw new EquationError('指数太大：' + s);
+      }
+      const n = BigInt(intPart + fracPart) * (sci[1] === '-' ? -1n : 1n);
+      const d = 10n ** BigInt(fracPart.length);
+      return exp >= 0 ? new Frac(n * (10n ** BigInt(exp)), d) : new Frac(n, d * (10n ** BigInt(-exp)));
+    }
     const m = /^([+-]?)(\d*)(?:\.(\d*))?$/.exec(s);
     if (!m || (!m[2] && !m[3])) throw new EquationError('无法识别的数字：' + s);
     const sign = m[1] === '-' ? -1n : 1n;
@@ -900,9 +913,9 @@ canvas{width:100%;height:260px;display:block;border-radius:12px;background:#0b12
 
   /** Γ(x)（Lanczos 近似，双精度） */
   function gammaReal(x) {
+    if (x <= 0 && Number.isInteger(x)) return NaN;   // 非正整数：极点
     if (x < 0.5) {
       const s = Math.sin(Math.PI * x);
-      if (s === 0) return NaN;                 // 非正整数：极点
       return Math.PI / (s * gammaReal(1 - x));
     }
     const y = x - 1;
@@ -992,8 +1005,11 @@ canvas{width:100%;height:260px;display:block;border-radius:12px;background:#0b12
           return C.div(C.log(z), fromReal(Math.LN10));
         }
         const base = args[0], value = args[1];
-        const lb = C.modulus(base) === 0 ? null : C.log(base);
-        if (!lb || C.modulus(lb) === 0) throw new Error_('log 的底数必须大于 0 且不等于 1');
+        if (!C.isReal(base, 1e-12) || base.re <= 0 || Math.abs(base.re - 1) < 1e-12) {
+          throw new Error_('log 的底数必须是大于 0 且不等于 1 的实数');
+        }
+        const lb = C.log(base);
+        if (C.modulus(lb) === 0) throw new Error_('log 的底数必须大于 0 且不等于 1');
         if (C.modulus(value) === 0) throw new Error_('log 的真数必须大于 0');
         return C.div(C.log(value), lb);
       }
@@ -1244,7 +1260,24 @@ canvas{width:100%;height:260px;display:block;border-radius:12px;background:#0b12
   const CIRCLED = ['①', '②', '③', '④', '⑤', '⑥', '⑦', '⑧', '⑨', '⑩',
     '⑪', '⑫', '⑬', '⑭', '⑮', '⑯', '⑰', '⑱', '⑲', '⑳'];
 
-  /** 把用户输入统一成便于解析的形式（全角、上标、乘号等） */
+  /** 把 1e-12、1.2E3 这类科学计数法展开成普通十进制字符串（保持精确） */
+  function expandScientific(s) {
+    return s.replace(/(\d+(?:\.\d*)?|\.\d+)[eE]([+-]?\d+)/g, function (all, mantissa, expText) {
+      const exp = Number(expText);
+      if (!Number.isSafeInteger(exp) || Math.abs(exp) > 4000) {
+        throw new Error_('指数太大：' + all);
+      }
+      const digits = mantissa.replace('.', '');
+      const fracLen = (mantissa.split('.')[1] || '').length;
+      const shift = exp - fracLen;
+      if (shift >= 0) return digits + '0'.repeat(shift);
+      const pos = digits.length + shift;
+      if (pos > 0) return digits.slice(0, pos) + '.' + digits.slice(pos);
+      return '0.' + '0'.repeat(-pos) + digits;
+    });
+  }
+
+  /** 把用户输入统一成便于解析的形式（全角、上标、乘号、科学计数法等） */
   function normalizeInput(s) {
     let t = String(s == null ? '' : s);
     t = t.replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹]+/g, m => '^' + m.split('').map(c => SUP[c]).join(''));
@@ -1258,8 +1291,9 @@ canvas{width:100%;height:260px;display:block;border-radius:12px;background:#0b12
     t = t.replace(/[（]/g, '(').replace(/[）]/g, ')');
     t = t.replace(/[．]/g, '.');
     t = t.replace(/[［【]/g, '(').replace(/[］】]/g, ')');
+    t = t.replace(/π/g, 'pi');
     t = t.replace(/\s+/g, '');
-    return t;
+    return expandScientific(t);
   }
 
   function tokenize(src) {
@@ -1404,7 +1438,52 @@ canvas{width:100%;height:260px;display:block;border-radius:12px;background:#0b12
     return r;
   }
 
-  NS.parser = { normalizeInput: normalizeInput, tokenize: tokenize, Parser: Parser, parseEquationText: parseEquationText };
+  /** 只按等号切成左右两边（函数方程模块共用，避免各自维护一套切分规则） */
+  function splitEquationText(text) {
+    const norm = normalizeInput(text).trim();
+    if (!norm || /[;；\r\n]/.test(norm)) return null;
+    const parts = norm.split('=');
+    if (parts.length !== 2) return null;
+    const left = parts[0].trim(), right = parts[1].trim();
+    if (!left || !right) return null;
+    return { norm: norm, left: left, right: right };
+  }
+
+  /** 右边有顶层加减时加括号，避免出现 “sin(x) - -0.5” 或 “f - x + 1” 这种歧义 */
+  function hasTopLevelAddSub(s) {
+    let depth = 0;
+    for (let i = 1; i < s.length; i++) {
+      const c = s[i];
+      if (c === '(') depth++;
+      else if (c === ')') depth--;
+      else if (depth === 0 && (c === '+' || c === '-')) return true;
+    }
+    return false;
+  }
+
+  function wrapIfNeeded(s) {
+    if (/^\(.+\)$/.test(s)) return s;
+    return hasTopLevelAddSub(s) ? '(' + s + ')' : s;
+  }
+
+  /** 把 left = right 写成 left - right = 0 的字符串形式（只用于显示） */
+  function standardOf(left, right) {
+    left = String(left == null ? '' : left).trim();
+    right = String(right == null ? '' : right).trim();
+    if (right[0] === '-') {
+      return left + ' + ' + wrapIfNeeded(right.slice(1));
+    }
+    if (right[0] === '+') {
+      return left + ' - ' + wrapIfNeeded(right.slice(1));
+    }
+    return left + ' - ' + wrapIfNeeded(right);
+  }
+
+  NS.parser = {
+    normalizeInput: normalizeInput, tokenize: tokenize, Parser: Parser,
+    parseEquationText: parseEquationText, splitEquationText: splitEquationText,
+    standardOf: standardOf
+  };
   NS.CIRCLED = CIRCLED;
 })(typeof globalThis !== 'undefined' ? (globalThis.__EqSolver = globalThis.__EqSolver || {}) : this);
 /* ===================== src/25-rational.js ===================== */
@@ -1728,21 +1807,21 @@ canvas{width:100%;height:260px;display:block;border-radius:12px;background:#0b12
     const raw = String(text == null ? '' : text).trim();
     if (!raw) throw new Error_('请输入需要化简的表达式或方程');
     if (raw.length > 4000) throw new Error_('表达式太长（最多 4000 个字符）');
-    // 阻止把常数名、函数名和拼错的长单词逐字母当作变量。
-    const calls = raw.match(/[A-Za-z_][A-Za-z0-9_]*\s*\(/g) || [];
+    const normalized = NS.parser.normalizeInput(raw).replace(/\*\*/g, '^');
+    // 先展开科学计数法，再检查名称；否则 1e3 里的 e 会被误当成常数名。
+    const calls = normalized.match(/[A-Za-z_][A-Za-z0-9_]*\s*\(/g) || [];
     calls.forEach(function (call) {
       const name = call.replace(/\s*\($/, '').toLowerCase();
       if (name.length > 1 && !NS.expr.FUNCTIONS[name]) throw new Error_('未知的名称：' + name);
     });
-    if (NS.expr.hasFunctionCall(raw)) throw new Error_('符号化简暂不支持函数，只支持有理数系数的整式');
-    const words = raw.match(/[a-zA-Z]+/g) || [];
+    if (NS.expr.hasFunctionCall(normalized)) throw new Error_('符号化简暂不支持函数，只支持有理数系数的整式');
+    const words = normalized.match(/[a-zA-Z]+/g) || [];
     words.forEach(function (w) {
       const name = w.toLowerCase();
       if (NS.expr.CONSTANTS[name] || name === 'ans' || NS.expr.FUNCTIONS[name]) {
         throw new Error_('符号化简只支持单字母未知数和有理数系数；不支持名称：' + w);
       }
     });
-    const normalized = NS.parser.normalizeInput(raw).replace(/\*\*/g, '^');
     const parser = new Parser(NS.parser.tokenize(normalized));
     const left = parser.parseExpr();
     let right = null;
@@ -2969,13 +3048,7 @@ canvas{width:100%;height:260px;display:block;border-radius:12px;background:#0b12
   const SUB = { '0': '₀', '1': '₁', '2': '₂', '3': '₃', '4': '₄', '5': '₅', '6': '₆', '7': '₇', '8': '₈', '9': '₉' };
 
   function splitEquation(text) {
-    const norm = NS.parser.normalizeInput(text).trim();
-    if (!norm || /[;；\r\n]/.test(norm)) return null;
-    const parts = norm.split('=');
-    if (parts.length !== 2) return null;
-    const left = parts[0].trim(), right = parts[1].trim();
-    if (!left || !right) return null;
-    return { norm: norm, left: left, right: right };
+    return NS.parser.splitEquationText(text);
   }
 
   function constValue(node, ctx) {
@@ -3085,8 +3158,12 @@ canvas{width:100%;height:260px;display:block;border-radius:12px;background:#0b12
 
   function rational(v) {
     if (!isFinite(v)) return null;
-    if (Math.abs(v) < 1e-12) return new Frac(0n, 1n);
-    if (Number.isInteger(v) && Math.abs(v) < 1e9) return new Frac(BigInt(v), 1n);
+    if (Object.is(v, -0) || v === 0) return new Frac(0n, 1n);
+    if (Number.isInteger(v)) return new Frac(BigInt(v), 1n);
+    /* 很小/很大的数直接用科学计数法转成精确十进制，避免 1e-14 被当成 0 */
+    if (Math.abs(v) <= 1e-4 || Math.abs(v) >= 1e6) {
+      try { return Frac.parse(v.toExponential(12)); } catch (err) { return null; }
+    }
     const f = F.bestFrac(v, 2000);
     if (!f || Math.abs(f.toNumber() - v) > 1e-12 * Math.max(1, Math.abs(v))) return null;
     return f;
@@ -3122,14 +3199,30 @@ canvas{width:100%;height:260px;display:block;border-radius:12px;background:#0b12
     };
   }
 
+  function residualAt(split, x, opts) {
+    try {
+      const left = E.evaluateAst(E.parse(split.left, { factBindsPower: !!opts.factBindsPower }),
+        { vars: { x: x }, useDegree: !!opts.useDegree, ans: null });
+      const right = E.evaluateAst(E.parse(split.right, { factBindsPower: !!opts.factBindsPower }),
+        { vars: { x: x }, useDegree: !!opts.useDegree, ans: null });
+      if (!C.isFiniteC(left) || !C.isFiniteC(right)) return null;
+      return C.modulus(C.sub(left, right));
+    } catch (err) { return null; }
+  }
+
   function singleRoot(input, split, standard, x, exactText, opts) {
     const line = rootLine(exactText, x);
     const roots = [{ exact: exactText, display: exactText, approx: x, re: x, im: 0, complex: false }];
+    const residual = residualAt(split, x, opts);
+    const verifyText = residual === null
+      ? '把 x 代回原式检查，原式在这个点有定义。'
+      : ('把 x 代回原式，|左边 - 右边| = ' + F.numToStr(residual, 3) + '，' +
+        (residual < 1e-9 * Math.max(1, Math.abs(x)) ? '在双精度误差内成立 ✓' : '请留意这是近似值。'));
     const steps = [];
     steps.push({ title: NS.CIRCLED[0] + ' 原方程', lines: [split.left + ' = ' + split.right] });
     steps.push({ title: NS.CIRCLED[1] + ' 识别结构', lines: opts.structure });
     steps.push({ title: NS.CIRCLED[2] + ' 反解', lines: opts.invert });
-    steps.push({ title: NS.CIRCLED[3] + ' 代入验算', lines: ['把 x 代回原式两边计算，残差约等于 0，成立 ✓'] });
+    steps.push({ title: NS.CIRCLED[3] + ' 代入验算', lines: [verifyText] });
     steps.push({ title: NS.CIRCLED[4] + ' 结论', lines: ['解集：' + line + '。'].concat(opts.note ? [opts.note] : []) });
     return mkResult(input, split, standard, 'function-exact', [line],
       opts.note || '反函数直接解出，结果是精确值。', steps, roots, {
@@ -3173,7 +3266,7 @@ canvas{width:100%;height:260px;display:block;border-radius:12px;background:#0b12
     const basePeriod = useDegree ? (name === 'tan' ? 180 : 360) : (name === 'tan' ? Math.PI : 2 * Math.PI);
     const halfPeriod = useDegree ? 180 : Math.PI;
 
-    if (name !== 'tan' && Math.abs(value) > 1 + 1e-12) {
+    if (name !== 'tan' && (value > 1 || value < -1)) {
       return noSolution(input, split, standard,
         name + ' 的值域是 [-1, 1]，' + numText(value) + ' 超出范围，方程没有实数解。',
         { typeName: '含函数的方程（三角函数）', methodText: '值域判断（无解）' });
@@ -3184,6 +3277,11 @@ canvas{width:100%;height:260px;display:block;border-radius:12px;background:#0b12
     if (special === null) {
       theta = name === 'sin' ? Math.asin(value) : (name === 'cos' ? Math.acos(value) : Math.atan(value));
       if (useDegree) theta = theta * 180 / Math.PI;
+      if (!isFinite(theta)) {
+        return noSolution(input, split, standard,
+          name + ' 在该值上没有实数主值，方程没有实数解。',
+          { typeName: '含函数的方程（三角函数）', methodText: '值域判断（无解）' });
+      }
       thetaText = useDegree ? (numText(theta) + '°') : numText(theta);
     } else {
       theta = useDegree ? special : special * Math.PI / 180;
@@ -3244,14 +3342,16 @@ canvas{width:100%;height:260px;display:block;border-radius:12px;background:#0b12
       typeName: '含函数的方程（三角函数）',
       methodText: '通解公式', angleMode: useDegree ? 'deg' : 'rad',
       plot: (function () {
-        try {
-          if (!NS.transcend || !NS.transcend.numeric) return null;
-          const rep = NS.transcend.numeric(input, { useDegree: useDegree, factBindsPower: !!ctx.factBindsPower });
-          if (rep && rep.ok && rep.roots && rep.roots.length) {
-            return plotOf(standard, rep.roots.map(function (r) { return r.re; }));
-          }
-        } catch (err) { /* 画图失败不影响求解 */ }
-        return null;
+        /* 直接从通解生成几个代表根，不再为了画图额外跑一遍完整数值扫描 */
+        const reps = [];
+        families.forEach(function (f) {
+          for (let k = -2; k <= 2; k++) reps.push(f.phase + k * period);
+        });
+        const uniq = [];
+        reps.sort(function (a, b) { return a - b; }).forEach(function (v) {
+          if (!uniq.length || Math.abs(v - uniq[uniq.length - 1]) > 1e-8 * Math.max(1, Math.abs(v))) uniq.push(v);
+        });
+        return plotOf(standard, uniq);
       })()
     });
   }
@@ -3270,13 +3370,56 @@ canvas{width:100%;height:260px;display:block;border-radius:12px;background:#0b12
     const value = constValue(right, opts);
     if (value === null) return null;
 
-    const standard = split.left + ' - ' + split.right;
+    const standard = NS.parser.standardOf(split.left, split.right);
 
     /* --- 三角函数通解 --- */
     if (left.k === 'call' && /^(sin|cos|tan)$/i.test(left.name) && left.args.length === 1) {
       const arg = affineOf(left.args[0], opts);
       if (!arg || arg.a === 0) return null;
       return trigGeneral(text.trim(), split, standard, left.name.toLowerCase(), arg, value, opts);
+    }
+
+    /* --- 绝对值：abs(ax+b)=c 拆成两条一次方程 --- */
+    if (left.k === 'call' && left.name.toLowerCase() === 'abs' && left.args.length === 1) {
+      const arg = affineOf(left.args[0], opts);
+      if (!arg || arg.a === 0) return null;
+      if (value < 0) {
+        return noSolution(text.trim(), split, standard,
+          '绝对值不可能为负（' + numText(value) + ' < 0），方程没有实数解。',
+          { typeName: '含函数的方程（绝对值）', methodText: '绝对值非负（无解）' });
+      }
+      const cFrac = rational(value), aFrac = rational(arg.a), bFrac = rational(arg.b);
+      if (!cFrac || !aFrac || !bFrac || aFrac.isZero()) return null;
+      const xs = cFrac.isZero()
+        ? [cFrac.sub(bFrac).div(aFrac)]
+        : [cFrac.sub(bFrac).div(aFrac), cFrac.neg().sub(bFrac).div(aFrac)];
+      xs.sort(function (p, q) { return p.toNumber() - q.toNumber(); });
+      const exactTexts = xs.map(function (f) { return F.fmtFracBoth(f); });
+      const lines = xs.map(function (f, i) {
+        const body = exactTexts[i];
+        return (xs.length > 1 ? 'x' + SUB[String(i + 1)] : 'x') + ' = ' + body;
+      });
+      const roots = xs.map(function (f, i) {
+        const approx = f.toNumber();
+        return { exact: exactTexts[i], display: exactTexts[i], approx: approx, re: approx, im: 0, complex: false };
+      });
+      const steps = [
+        { title: NS.CIRCLED[0] + ' 原方程', lines: [split.left + ' = ' + split.right] },
+        { title: NS.CIRCLED[1] + ' 识别结构', lines: ['绝对值 |' + split.left.replace(/^[^(]*\(/, '').replace(/\)$/, '') + '| = ' + numText(value) + '，拆成正、负两种情况。'] },
+        { title: NS.CIRCLED[2] + ' 拆绝对值', lines: (function () {
+          const inner = split.left.replace(/^[^(]*\(/, '').replace(/\)$/, '');
+          if (cFrac.isZero()) return [inner + ' = 0，解得 x = ' + exactTexts[0] + '。'];
+          return [inner + ' = ' + numText(value) + ' 或 ' + inner + ' = ' + numText(-value) + '；',
+            '分别解得 ' + lines.join('，') + '。'];
+        })() },
+        { title: NS.CIRCLED[3] + ' 代入验算', lines: ['把每个 x 代回原式，绝对值都等于 ' + numText(value) + '，成立 ✓'] },
+        { title: NS.CIRCLED[4] + ' 结论', lines: ['解集：' + lines.join('，') + '。'] }
+      ];
+      return mkResult(text.trim(), split, standard, 'function-exact', lines,
+        '绝对值拆成两条一次方程，结果是精确值。', steps, roots, {
+          typeName: '含函数的方程（绝对值）', methodText: '绝对值拆分（精确）',
+          angleMode: opts.useDegree ? 'deg' : 'rad'
+        });
     }
 
     /* --- 对数 / 根式的反解（括号内要求 x+b） --- */
@@ -3288,7 +3431,7 @@ canvas{width:100%;height:260px;display:block;border-radius:12px;background:#0b12
       if (!bFrac) return null;
 
       if (name === 'ln' || name === 'log' || name === 'log10' || name === 'log2') {
-        if (!Number.isInteger(value) || Math.abs(value) > 12) return null;
+        if (!Number.isInteger(value) || Math.abs(value) > 400) return null;
         const k = value;
         const base = name === 'ln' ? Math.E : (name === 'log2' ? 2 : 10);
         let x, exact, targetText;
@@ -3298,8 +3441,7 @@ canvas{width:100%;height:260px;display:block;border-radius:12px;background:#0b12
           exact = powerText(k);
           targetText = powerText(k);
         } else {
-          let p = 1n;
-          for (let i = 0; i < Math.abs(k); i++) p *= BigInt(base);
+          const p = BigInt(base) ** BigInt(Math.abs(k));
           const target = k >= 0 ? new Frac(p, 1n) : new Frac(1n, p);
           const xF = target.sub(bFrac);
           x = xF.toNumber();
@@ -3322,9 +3464,9 @@ canvas{width:100%;height:260px;display:block;border-radius:12px;background:#0b12
           return noSolution(text.trim(), split, standard, '根号的结果不能为负（' + numText(value) + ' < 0），方程没有实数解。',
             { typeName: '含函数的方程（根式）', methodText: '根式值域（无解）' });
         }
-        const target = value * value;
-        const tFrac = rational(target);
-        if (!tFrac) return null;
+        const cFrac = rational(value);
+        if (!cFrac) return null;
+        const tFrac = cFrac.mul(cFrac);
         const xF = tFrac.sub(bFrac);
         const x = xF.toNumber();
         return singleRoot(text.trim(), split, standard, x, F.fmtFracBoth(xF), {
@@ -3410,6 +3552,7 @@ canvas{width:100%;height:260px;display:block;border-radius:12px;background:#0b12
   const MAX_ROOTS = 24;          /* 防止周期函数把结果刷爆 */
   const RESIDUAL_TOL = 1e-6;     /* 认为「确实是根」的残差上限 */
   const TANGENT_TOL = 1e-7;      /* 切点根细化后的残差上限 */
+  const ENDPOINT_TOL = 1e-12;    /* 端点值要足够接近 0，并且邻近点确实在离开 0 */
 
   function functionWords(text) {
     const out = [];
@@ -3421,13 +3564,7 @@ canvas{width:100%;height:260px;display:block;border-radius:12px;background:#0b12
   }
 
   function splitEquation(text) {
-    const norm = NS.parser.normalizeInput(text).trim();
-    if (!norm || /[;；\r\n]/.test(norm)) return null;
-    const parts = norm.split('=');
-    if (parts.length !== 2) return null;
-    const left = parts[0].trim(), right = parts[1].trim();
-    if (!left || !right) return null;
-    return { norm: norm, left: left, right: right };
+    return NS.parser.splitEquationText(text);
   }
 
   function makeEvaluator(ast, opts) {
@@ -3448,21 +3585,31 @@ canvas{width:100%;height:260px;display:block;border-radius:12px;background:#0b12
     for (let i = 0; i <= n; i++) out.push(a + (b - a) * i / n);
   }
 
-  function samplePoints(kind, useDegree) {
+  function samplePoints(kind, useDegree, rhsValue) {
     const pts = [];
     if (kind.trig) {
       /* 角度制一个完整周期是 360°，弧度制是 2π；取两个周期，常见根都在里面 */
       const half = useDegree ? 360 : 2 * Math.PI;
       linspace(-half, half, 3600, pts);
     } else {
-      linspace(-50, 50, 3000, pts);
+      /* 右边常数越大，线性/低次方程的根可能越远；按右端尺度扩展窗口 */
+      const radius = (typeof rhsValue === 'number' && isFinite(rhsValue))
+        ? Math.max(50, Math.min(1e9, 2 * Math.abs(rhsValue)))
+        : 50;
+      linspace(-radius, radius, 3000, pts);
     }
     if (kind.log) {
-      /* 对数方程的解可能很大（log10(x)=4 → 10000），在正数范围按对数加密 */
+      /* 对数方程的解可能很大（log10(x)=13 → 1e13），在正数范围按对数加密 */
       const n = 2400;
-      for (let i = 0; i <= n; i++) pts.push(Math.pow(10, -6 + 12 * i / n));
+      for (let i = 0; i <= n; i++) pts.push(Math.pow(10, -6 + 18 * i / n));
     }
-    if (kind.sqrt) linspace(0, 1000, 1200, pts);
+    if (kind.sqrt) {
+      /* sqrt(x)=c 的根是 c²；精确解失败时也至少扫到 c² 附近 */
+      const maxX = (typeof rhsValue === 'number' && isFinite(rhsValue))
+        ? Math.max(1000, Math.min(1e12, rhsValue * rhsValue * 1.1))
+        : 1000;
+      linspace(0, maxX, 1200, pts);
+    }
     pts.sort(function (a, b) { return a - b; });
     const out = [];
     for (let i = 0; i < pts.length; i++) {
@@ -3522,16 +3669,22 @@ canvas{width:100%;height:260px;display:block;border-radius:12px;background:#0b12
       const x = pts[i], v = vals[i];
       if (v === null) { prevX = null; prevF = null; continue; }
       if (v === 0) zeroAtSample.push(x);
-      if (prevF !== null && prevF * v < 0) {
+      if (prevF !== null && ((prevF < 0 && v > 0) || (prevF > 0 && v < 0))) {
         const r = bisect(f, prevX, x, prevF);
         if (r !== null) roots.push(r);
       }
       prevX = x; prevF = v;
     }
 
-    /* 端点刚好落在根上（例如 sin(x)=0 在窗口边界处），没有变号也补进来 */
-    if (vals.length && vals[0] !== null && Math.abs(vals[0]) <= TANGENT_TOL) roots.push(pts[0]);
-    if (vals.length && vals[vals.length - 1] !== null && Math.abs(vals[vals.length - 1]) <= TANGENT_TOL) roots.push(pts[pts.length - 1]);
+    /* 端点刚好落在根上（例如 sin(x)=0 在窗口边界处），且邻近点必须确实在离开 0 */
+    const endpointRoot = function (idx, nearIdx) {
+      const v = vals[idx], nv = vals[nearIdx];
+      if (v === null || nv === null || Math.abs(v) > ENDPOINT_TOL) return false;
+      return Math.abs(nv - v) > 1e-9 * Math.max(1, Math.abs(v), Math.abs(nv));
+    };
+    if (vals.length && endpointRoot(0, 1)) roots.push(pts[0]);
+    const last = vals.length - 1;
+    if (vals.length && endpointRoot(last, last - 1)) roots.push(pts[last]);
 
     zeroAtSample.forEach(function (x) { roots.push(x); });
 
@@ -3542,6 +3695,9 @@ canvas{width:100%;height:260px;display:block;border-radius:12px;background:#0b12
       const fa = vals[i - 1], fb = vals[i], fc = vals[i + 1];
       if (fa === null || fb === null || fc === null) continue;
       if (Math.abs(fb) > 0.02 || Math.abs(fb) > Math.abs(fa) || Math.abs(fb) > Math.abs(fc)) continue;
+      /* 常数型的微小残差（如 sin(x)=sin(x)+1e-8）三个点几乎一样平，不能当切点 */
+      const variation = Math.max(Math.abs(fa - fb), Math.abs(fc - fb));
+      if (variation <= 1e-8 * Math.max(1, Math.abs(fb))) continue;
       const r = refineTouch(f, a, b);
       if (r !== null) roots.push(r);
     }
@@ -3567,11 +3723,19 @@ canvas{width:100%;height:260px;display:block;border-radius:12px;background:#0b12
     return String(n).split('').map(function (c) { return SUB[+c]; }).join('');
   }
 
-  function scanDescription(kind, useDegree) {
+  function scanDescription(kind, useDegree, rhsValue) {
     if (kind.trig) return useDegree ? '[-360°, 360°]' : '[-2π, 2π]';
-    if (kind.log) return 'x > 0（在 (0, 10⁶] 上按对数加密采样）';
-    if (kind.sqrt) return 'x ≥ 0（扫描 [0, 1000]）';
-    return '[-50, 50]';
+    if (kind.log) return 'x > 0（在 (0, 10¹²] 上按对数加密采样）';
+    if (kind.sqrt) {
+      const maxX = (typeof rhsValue === 'number' && isFinite(rhsValue))
+        ? Math.max(1000, Math.min(1e12, rhsValue * rhsValue * 1.1))
+        : 1000;
+      return 'x ≥ 0（扫描 [0, ' + F.numToStr(maxX, 4) + ']）';
+    }
+    const radius = (typeof rhsValue === 'number' && isFinite(rhsValue))
+      ? Math.max(50, Math.min(1e9, 2 * Math.abs(rhsValue)))
+      : 50;
+    return '[' + F.numToStr(-radius, 4) + ', ' + F.numToStr(radius, 4) + ']';
   }
 
   function domainDescription(kind) {
@@ -3581,8 +3745,16 @@ canvas{width:100%;height:260px;display:block;border-radius:12px;background:#0b12
     return parts.join('；');
   }
 
-  function displayResidual(residual) {
-    return residual.replace(/\)\s*-\s*\(/g, ' - ').replace(/^\(/, '').replace(/\)$/, '');
+  /** 右边不含 x 时求它的实数值，用于决定扫描窗口大小 */
+  function constantOf(text, opts) {
+    try {
+      const ast = E.parse(text, { factBindsPower: !!opts.factBindsPower });
+      if (E.variableNames(ast).length) return null;
+      const z = E.evaluateAst(ast, { vars: {}, useDegree: !!opts.useDegree, ans: null });
+      if (!C.isFiniteC(z) || !C.isReal(z, 1e-12)) return null;
+      const v = Number(z.re);
+      return isFinite(v) ? v : null;
+    } catch (err) { return null; }
   }
 
   /**
@@ -3599,7 +3771,9 @@ canvas{width:100%;height:260px;display:block;border-radius:12px;background:#0b12
       if (!ALLOWED[words[i]]) return null;          /* 只接常用函数 */
     }
     const hasFn = words.length > 0;
-    if (!hasFn && !VAR_EXP.test(split.norm)) return null;   /* 纯整式方程不抢 */
+    /* 纯整式交给原求解器；但 pi/e 这类常数和 x 在指数上的情况需要数值兜底 */
+    const hasConstant = /(^|[^A-Za-z_])(pi|tau|phi|e|ans|i)(?![A-Za-z0-9_])/i.test(split.norm);
+    if (!hasFn && !VAR_EXP.test(split.norm) && !hasConstant) return null;
 
     const residual = '(' + split.left + ') - (' + split.right + ')';
     let ast;
@@ -3615,21 +3789,25 @@ canvas{width:100%;height:260px;display:block;border-radius:12px;background:#0b12
       sqrt: /\bsqrt\s*\(/i.test(split.norm)
     };
 
+    const rhsValue = constantOf(split.right, opts);
     const f = makeEvaluator(ast, opts);
-    const pts = samplePoints(kind, !!opts.useDegree);
+    const pts = samplePoints(kind, !!opts.useDegree, rhsValue);
     const vals = pts.map(f);
 
     const valid = vals.filter(function (v) { return v !== null; });
-    const scanText = scanDescription(kind, !!opts.useDegree);
+    const scanText = scanDescription(kind, !!opts.useDegree, rhsValue);
     const domainText = domainDescription(kind);
     const useDegree = !!opts.useDegree;
-    const shown = displayResidual(residual);
-    const standard = shown;
+    const standard = NS.parser.standardOf(split.left, split.right);
     let roots = [], truncated = false, identity = false, allUndefined = false, region = null;
 
     if (!valid.length) allUndefined = true;
-    else if (valid.every(function (v) { return Math.abs(v) < 1e-9; })) identity = true;
     else {
+      const maxAbs = valid.reduce(function (m, v) { return Math.max(m, Math.abs(v)); }, 0);
+      const identityTol = 1e-14 * Math.max(1, maxAbs);
+      if (valid.every(function (v) { return Math.abs(v) <= identityTol; })) identity = true;
+    }
+    if (!allUndefined && !identity) {
       const found = findRoots(f, pts, vals);
       roots = found.roots;
       truncated = found.truncated;
@@ -4539,9 +4717,10 @@ canvas{width:100%;height:260px;display:block;border-radius:12px;background:#0b12
     let fractionIsApprox = false;
     let solutionText = valueText;
     if (!complex) {
-      /* 分母上限收紧到 2000：避免 deg(1) 这类值被逼近成 5473695/95534 的怪分数 */
+      /* 分母上限收紧到 2000：避免 deg(1) 这类值被逼近成 5473695/95534 的怪分数；
+         绝对值太大的结果也不显示分数（如 tan 接近极点时的巨大值） */
       const frac = F.bestFrac(value.re, 2000);
-      if (frac && (frac.d !== 1n)) {
+      if (frac && (frac.d !== 1n) && Math.abs(value.re) <= 1e6) {
         exactText = F.fmtFrac(frac);
         /* 统一成「分数 = 小数」：能写成有限小数用 =，否则用 ≈ */
         fractionIsApprox = F.exactDecimal(frac) === null;
@@ -4688,7 +4867,7 @@ canvas{width:100%;height:260px;display:block;border-radius:12px;background:#0b12
   NS.settings = settings;
   NS.setAngleMode = setAngleMode;
   NS.setFactorialMode = setFactorialMode;
-  NS.version = '2.1.3';
+  NS.version = '2.2.0';
 
   /* Node 环境：导出（浏览器里用全局 __EqSolver） */
   if (typeof module === 'object' && module.exports) {

@@ -159,9 +159,10 @@
     let fractionIsApprox = false;
     let solutionText = valueText;
     if (!complex) {
-      /* 分母上限收紧到 2000：避免 deg(1) 这类值被逼近成 5473695/95534 的怪分数 */
+      /* 分母上限收紧到 2000：避免 deg(1) 这类值被逼近成 5473695/95534 的怪分数；
+         绝对值太大的结果也不显示分数（如 tan 接近极点时的巨大值） */
       const frac = F.bestFrac(value.re, 2000);
-      if (frac && (frac.d !== 1n)) {
+      if (frac && (frac.d !== 1n) && Math.abs(value.re) <= 1e6) {
         exactText = F.fmtFrac(frac);
         /* 统一成「分数 = 小数」：能写成有限小数用 =，否则用 ≈ */
         fractionIsApprox = F.exactDecimal(frac) === null;
@@ -308,7 +309,7 @@
   NS.settings = settings;
   NS.setAngleMode = setAngleMode;
   NS.setFactorialMode = setFactorialMode;
-  NS.version = '2.1.3';
+  NS.version = '2.2.0';
 
   /* Node 环境：导出（浏览器里用全局 __EqSolver） */
   if (typeof module === 'object' && module.exports) {

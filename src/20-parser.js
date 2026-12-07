@@ -10,7 +10,24 @@
   const CIRCLED = ['①', '②', '③', '④', '⑤', '⑥', '⑦', '⑧', '⑨', '⑩',
     '⑪', '⑫', '⑬', '⑭', '⑮', '⑯', '⑰', '⑱', '⑲', '⑳'];
 
-  /** 把用户输入统一成便于解析的形式（全角、上标、乘号等） */
+  /** 把 1e-12、1.2E3 这类科学计数法展开成普通十进制字符串（保持精确） */
+  function expandScientific(s) {
+    return s.replace(/(\d+(?:\.\d*)?|\.\d+)[eE]([+-]?\d+)/g, function (all, mantissa, expText) {
+      const exp = Number(expText);
+      if (!Number.isSafeInteger(exp) || Math.abs(exp) > 4000) {
+        throw new Error_('指数太大：' + all);
+      }
+      const digits = mantissa.replace('.', '');
+      const fracLen = (mantissa.split('.')[1] || '').length;
+      const shift = exp - fracLen;
+      if (shift >= 0) return digits + '0'.repeat(shift);
+      const pos = digits.length + shift;
+      if (pos > 0) return digits.slice(0, pos) + '.' + digits.slice(pos);
+      return '0.' + '0'.repeat(-pos) + digits;
+    });
+  }
+
+  /** 把用户输入统一成便于解析的形式（全角、上标、乘号、科学计数法等） */
   function normalizeInput(s) {
     let t = String(s == null ? '' : s);
     t = t.replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹]+/g, m => '^' + m.split('').map(c => SUP[c]).join(''));
@@ -24,8 +41,9 @@
     t = t.replace(/[（]/g, '(').replace(/[）]/g, ')');
     t = t.replace(/[．]/g, '.');
     t = t.replace(/[［【]/g, '(').replace(/[］】]/g, ')');
+    t = t.replace(/π/g, 'pi');
     t = t.replace(/\s+/g, '');
-    return t;
+    return expandScientific(t);
   }
 
   function tokenize(src) {
@@ -170,6 +188,51 @@
     return r;
   }
 
-  NS.parser = { normalizeInput: normalizeInput, tokenize: tokenize, Parser: Parser, parseEquationText: parseEquationText };
+  /** 只按等号切成左右两边（函数方程模块共用，避免各自维护一套切分规则） */
+  function splitEquationText(text) {
+    const norm = normalizeInput(text).trim();
+    if (!norm || /[;；\r\n]/.test(norm)) return null;
+    const parts = norm.split('=');
+    if (parts.length !== 2) return null;
+    const left = parts[0].trim(), right = parts[1].trim();
+    if (!left || !right) return null;
+    return { norm: norm, left: left, right: right };
+  }
+
+  /** 右边有顶层加减时加括号，避免出现 “sin(x) - -0.5” 或 “f - x + 1” 这种歧义 */
+  function hasTopLevelAddSub(s) {
+    let depth = 0;
+    for (let i = 1; i < s.length; i++) {
+      const c = s[i];
+      if (c === '(') depth++;
+      else if (c === ')') depth--;
+      else if (depth === 0 && (c === '+' || c === '-')) return true;
+    }
+    return false;
+  }
+
+  function wrapIfNeeded(s) {
+    if (/^\(.+\)$/.test(s)) return s;
+    return hasTopLevelAddSub(s) ? '(' + s + ')' : s;
+  }
+
+  /** 把 left = right 写成 left - right = 0 的字符串形式（只用于显示） */
+  function standardOf(left, right) {
+    left = String(left == null ? '' : left).trim();
+    right = String(right == null ? '' : right).trim();
+    if (right[0] === '-') {
+      return left + ' + ' + wrapIfNeeded(right.slice(1));
+    }
+    if (right[0] === '+') {
+      return left + ' - ' + wrapIfNeeded(right.slice(1));
+    }
+    return left + ' - ' + wrapIfNeeded(right);
+  }
+
+  NS.parser = {
+    normalizeInput: normalizeInput, tokenize: tokenize, Parser: Parser,
+    parseEquationText: parseEquationText, splitEquationText: splitEquationText,
+    standardOf: standardOf
+  };
   NS.CIRCLED = CIRCLED;
 })(typeof globalThis !== 'undefined' ? (globalThis.__EqSolver = globalThis.__EqSolver || {}) : this);

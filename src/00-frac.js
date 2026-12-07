@@ -91,11 +91,24 @@
   Frac.prototype.toString = function () { return this.d === 1n ? this.n.toString() : this.n + '/' + this.d; };
   Frac.prototype.valueOf = function () { return this.toNumber(); };
 
-  /** 解析十进制字符串："3"、"-2.5"、".5"（也可接受分子/分母形式 "3/4"） */
+  /** 解析十进制字符串："3"、"-2.5"、".5"、"1.2e-3"（也可接受分子/分母形式 "3/4"） */
   Frac.parse = function (s) {
     s = String(s).trim();
     const slash = /^([+-]?\d+)\/(\d+)$/.exec(s);
     if (slash) return new Frac(BigInt(slash[1]), BigInt(slash[2]));
+    const sci = /^([+-]?)(\d*)(?:\.(\d*))?[eE]([+-]?\d+)$/.exec(s);
+    if (sci) {
+      const intPart = sci[2] || '0';
+      const fracPart = sci[3] || '';
+      if (!intPart && !fracPart) throw new EquationError('无法识别的数字：' + s);
+      const exp = Number(sci[4]);
+      if (!Number.isSafeInteger(exp) || Math.abs(exp) > 10000) {
+        throw new EquationError('指数太大：' + s);
+      }
+      const n = BigInt(intPart + fracPart) * (sci[1] === '-' ? -1n : 1n);
+      const d = 10n ** BigInt(fracPart.length);
+      return exp >= 0 ? new Frac(n * (10n ** BigInt(exp)), d) : new Frac(n, d * (10n ** BigInt(-exp)));
+    }
     const m = /^([+-]?)(\d*)(?:\.(\d*))?$/.exec(s);
     if (!m || (!m[2] && !m[3])) throw new EquationError('无法识别的数字：' + s);
     const sign = m[1] === '-' ? -1n : 1n;

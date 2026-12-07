@@ -13,6 +13,7 @@ var EQ_ALGEBRA_CASES = [
   { q: '2x+3y=7', mode: 'linear-equation', text: '2x + 3y = 7' },
   { q: '2(x+y)=4x-2y+8', mode: 'linear-equation', text: 'x - 2y = -4' },
   { q: 'x+y=3; x-y=1', mode: 'system', type: 'unique', text: 'x = 2，y = 1' },
+  { q: 'x+y=1e3; x-y=0', mode: 'system', type: 'unique', text: 'x = 500，y = 500' },
   { q: '2x+3y=7; x-y=1', mode: 'system', type: 'unique', text: 'x = 2，y = 1' },
   { q: 'x+y=2; 2x+2y=4', mode: 'system', type: 'infinite' },
   { q: 'x+y=2; 2x+2y=5', mode: 'system', type: 'none' },

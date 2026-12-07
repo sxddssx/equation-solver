@@ -29,6 +29,7 @@ var EQ_PLOT_CASES = [
   { q: 'x^2+2x+10', kind: 'quadratic', noRoots: true, vertex: [-1, 9], axis: -1, segments: 1 },
   { q: 'x^3-3x', kind: 'polynomial', roots: [-Math.sqrt(3), 0, Math.sqrt(3)], axis: null, yIncludesZero: true, segments: 1 },
   { q: 'y=2x+1', kind: 'linear', roots: [-0.5] },
+  { q: '1e-13*x', kind: 'linear', roots: [0], yIncludesZero: true, segments: 1, axis: null },
   { q: '5', kind: 'constant' },
 
   /* ---- 反比例函数（含平移、极点） ---- */
